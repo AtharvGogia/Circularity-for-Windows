@@ -46,7 +46,7 @@ or turn on automatic checks in Settings → Features.
 
 ### Portable & Scoop
 
-Available from version 0.6.3. If you'd rather not run an installer (or want to carry Circularity
+Available from version 0.7.0. If you'd rather not run an installer (or want to carry Circularity
 on a USB stick), download `Circularity-x.y.z-portable.zip` from the
 [Releases page](https://github.com/AtharvGogia/Circularity-for-Windows/releases), unpack it
 anywhere and run `Circularity.exe` — or install it with [Scoop](https://scoop.sh/):

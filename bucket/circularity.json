@@ -1,12 +1,12 @@
 {
-    "version": "0.6.3",
+    "version": "0.7.0",
     "description": "A file converter for Windows that lives at your cursor.",
     "homepage": "https://github.com/AtharvGogia/Circularity-for-Windows",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/AtharvGogia/Circularity-for-Windows/releases/download/v0.6.3/Circularity-0.6.3-portable.zip",
-            "hash": "TODO: replace with SHA-256 of Circularity-0.6.3-portable.zip once released"
+            "url": "https://github.com/AtharvGogia/Circularity-for-Windows/releases/download/v0.7.0/Circularity-0.7.0-portable.zip",
+            "hash": "a1e39e37f2fa613bc4aea0c275284c9a9df1029b28f9ac05d9d813ea783b1c45"
         }
     },
     "shortcuts": [
