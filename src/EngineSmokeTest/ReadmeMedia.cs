@@ -50,7 +50,7 @@ internal static class ReadmeMedia
             foreach (var (name, scene) in new (string, Func<Stage, double>)[]
             {
                 ("drag", DragScene), ("keyboard", KeyboardScene), ("appearance", AppearanceScene),
-                ("two-arcs", TwoArcsScene), ("watched-folder", WatchedFolderScene), ("undo", UndoScene),
+                ("styles", StylesScene), ("two-arcs", TwoArcsScene), ("watched-folder", WatchedFolderScene), ("undo", UndoScene),
             })
             {
                 string frames = Path.Combine(Path.GetTempPath(), "circularity-frames-" + name);
@@ -372,6 +372,56 @@ internal static class ReadmeMedia
         return looks.Length * 1.0;
     }
 
+    /// <summary>The three wheel styles (Classic, Facet, Halo), each hovering a button and opening More.</summary>
+    private static double StylesScene(Stage s)
+    {
+        double t = s.Time;
+        const double Segment = 2.6;
+        var center = new Point(Width / 2.0, (Height - TaskbarHeight) / 2.0 - 28);
+        var styles = new (WheelStyle Style, string Label)[]
+        {
+            (WheelStyle.Classic, "Classic"),
+            (WheelStyle.Facet, "Facet"),
+            (WheelStyle.Halo, "Halo"),
+        };
+        if (s.Once("setup"))
+        {
+            s.Desktop(AppTheme.Dark);
+            s.WheelFor("holiday.jpg");
+        }
+
+        int i = Math.Min((int)(t / Segment), styles.Length - 1);
+        double local = t - i * Segment;
+        var (style, label) = styles[i];
+
+        if (s.Once("style" + i))
+        {
+            s.SetStyle(style, center, style == WheelStyle.Halo ? DesignPreviews.CreateSampleThumbnail() : null);
+            s.Caption(label, Segment - 0.35);
+            s.ShowWheel(center);
+        }
+
+        var png = s.TargetPoint(center, s.IndexOfTarget("png"));
+        var more = s.TargetPoint(center, WheelView.MoreIndex);
+        var gif = s.TargetPoint(center, s.IndexOfTarget("gif"));
+        var path = new (double At, Point P)[]
+        {
+            (0.0, center),
+            (0.35, center),
+            (0.80, png),
+            (1.30, png),
+            (1.70, more),
+            (2.15, gif),
+            (Segment, gif),
+        };
+        var cursor = Along(path, local);
+        s.Cursor(cursor);
+        if (local >= 0.35)
+            s.HoverAt(cursor);
+
+        return styles.Length * Segment;
+    }
+
     /// <summary>Walks a cursor through timed waypoints, easing between them.</summary>
     private static Point Along((double At, Point P)[] path, double t)
     {
@@ -433,6 +483,7 @@ internal static class ReadmeMedia
         private Canvas? _explorer;
         private Point _explorerAt, _filesAt;
         private TextBlock? _status;
+        private readonly List<(UIElement Element, double Start, double FadeIn, double HoldEnd, double FadeOut)> _fades = new();
 
         public double Time { get; private set; }
 
@@ -476,11 +527,25 @@ internal static class ReadmeMedia
             {
                 Time = frame / (double)Fps;
                 length = scene(this);
+                UpdateFades();
                 // Let real time catch up so WPF's own animations are where they should be in this frame.
                 while (clock.Elapsed.TotalSeconds < Time)
                     Pump();
                 Pump();
                 Save(Path.Combine(folder, $"{frame:D4}.png"));
+            }
+        }
+
+        private void UpdateFades()
+        {
+            foreach (var f in _fades)
+            {
+                double dt = Time - f.Start;
+                f.Element.Opacity = dt <= 0 ? 0
+                    : dt < f.FadeIn ? dt / f.FadeIn
+                    : dt < f.HoldEnd ? 1
+                    : dt < f.HoldEnd + f.FadeOut ? 1 - (dt - f.HoldEnd) / f.FadeOut
+                    : 0;
             }
         }
 
@@ -960,9 +1025,20 @@ internal static class ReadmeMedia
             var (_, actions) = Formats.ActionsFor(new[] { file }, (_, _) => true, _settings);
             // The demo files aren't real, so they get typical sizes for the wheel's centre.
             string size = Formats.KindOf(file) switch { FileKind.Image => "3.4 MB", FileKind.Video => "48 MB", _ => "1.2 MB" };
-            _wheel.SetActions(actions, file, size);
+            _wheel.SetActions(actions, file, size, filePath: file, fileCount: 1);
             if (!_desktop.Children.Contains(_wheel))
                 Place(_wheel, 0, 0);
+        }
+
+        public void SetStyle(WheelStyle style, Point center, BitmapSource? thumbnail = null)
+        {
+            _settings = _settings.Clone();
+            _settings.WheelStyle = style;
+            _wheel.Collapse();
+            _wheel.ApplySettings(_settings);
+            _wheel.SetThumbnail(thumbnail, animate: false);
+            Canvas.SetLeft(_wheel, center.X - _wheel.Extent / 2);
+            Canvas.SetTop(_wheel, center.Y - _wheel.Extent / 2);
         }
 
         public void ShowWheel(Point at)
@@ -1011,9 +1087,9 @@ internal static class ReadmeMedia
             pill.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             Canvas.SetLeft(pill, (ReadmeMedia.Width - pill.DesiredSize.Width) / 2);
             Canvas.SetTop(pill, 20);
+            pill.Opacity = 0;
             _overlay.Children.Add(pill);
-            pill.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
-            pill.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(300)) { BeginTime = TimeSpan.FromSeconds(seconds) });
+            _fades.Add((pill, Time, 0.15, seconds, 0.30));
         }
 
         public int HotTarget => _wheel.HotIndex;
@@ -1200,9 +1276,9 @@ internal static class ReadmeMedia
             row.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             Canvas.SetLeft(row, (ReadmeMedia.Width - row.DesiredSize.Width) / 2);
             Canvas.SetTop(row, ReadmeMedia.Height - TaskbarHeight - 66);
+            row.Opacity = 0;
             _overlay.Children.Add(row);
-            row.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
-            row.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(250)) { BeginTime = TimeSpan.FromSeconds(0.75) });
+            _fades.Add((row, Time, 0.12, 0.75, 0.25));
         }
 
         /// <summary>A Windows 11 notification from Circularity, sliding in above the clock, with buttons along its foot if any.</summary>

@@ -36,18 +36,19 @@ you're on a Mac, do give Tangerine a try.
 Get `CircularitySetup-x.y.z.exe` from the
 [Releases page](https://github.com/AtharvGogia/Circularity-for-Windows/releases) and run it. It
 installs for your user only (no admin prompt) and includes everything it needs. Windows 10 (1809 or
-later) or Windows 11, 64-bit.
+later) or Windows 11, 64-bit. On Windows on Arm, the x64 build runs under emulation; native Arm64
+is planned for 1.0.
 
 The installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC" the
 first time: choose **More info → Run anyway**.
 
-To update later, right-click the tray icon → **Check for updates…** (or use the button in Settings),
-or turn on automatic checks in Settings → Features.
+To update later, right-click the tray icon → **Check for updates…** (or use the button in Settings);
+automatic checks are on by default in Settings → Features.
 
 ### Portable & Scoop
 
-Available from version 0.7.0. If you'd rather not run an installer (or want to carry Circularity
-on a USB stick), download `Circularity-x.y.z-portable.zip` from the
+If you'd rather not run an installer (or want to carry Circularity on a USB stick), download
+`Circularity-x.y.z-portable.zip` from the
 [Releases page](https://github.com/AtharvGogia/Circularity-for-Windows/releases), unpack it
 anywhere and run `Circularity.exe` — or install it with [Scoop](https://scoop.sh/):
 
@@ -101,6 +102,15 @@ A tray app that:
 
    ![With four saved buttons, More opens two arcs; the drag crosses the first and drops on Thumb in the second](docs/media/two-arcs.gif)
 
+   The wheel animates at your monitor's full refresh rate using your graphics card (around 40 MB of
+   memory while idle) and comes in **three styles** (Settings → Wheel): **Classic** (the default
+   translucent ring), **Facet** (matte wedges, a solid centre and a thin accent edge on the button
+   you're on), and **Halo** (a preview of your file in the middle, ringed by the buttons, with an
+   accent arc pointing at the highlighted one and the action named below the preview; files without
+   a preview show their type, and several files show the count and total size).
+
+   ![The three wheel styles — Classic, Facet and Halo — each hovering PNG and opening More onto GIF](docs/media/styles.gif)
+
    By default the wheel **adapts to how you use it**: the buttons you use most move to the front,
    onto the ring. Turn it off in Settings → Buttons, or set your own order there, which then stays
    put. BMP and TIFF are hidden until you turn them on, since few people need them.
@@ -134,8 +144,9 @@ A tray app that:
      ignored, so converting one never contacts a server.
    - **Video** → MP4, WebM, MOV, GIF, MP3 (FFmpeg); reads iPhone HEVC and ProRes videos too
    - **Audio** → MP3, WAV, FLAC, OGG, M4A (FFmpeg); reads Apple's CAF, AIFF and Apple Lossless too
-   - **Resize** (images and video): to a width × height, keeping the aspect ratio (fit inside) or
-     not (stretch). Opens a small dialog that shows the resulting size.
+   - **Resize** (images and video): to a width × height, keeping the aspect ratio (fit inside),
+     ignoring it (stretch), or — for images — fitting inside a solid colour, gradient or blurred
+     background. Opens a small dialog that shows the resulting size.
    - **Compress**:
      - **Images**: by **quality** percentage, or to a **target file size** (e.g. 500 KB), where it
        keeps the highest quality that fits and scales the picture down only if even low quality is
@@ -189,7 +200,9 @@ the result in File Explorer.
 Converted the wrong thing? **Undo last conversion** in the tray menu (or **Undo** on the
 notification) sends that conversion's results to the Recycle Bin, so they can still be restored from
 there. Only the most recent conversion can be undone, once. A result you've changed since (edited,
-say) is left alone, and the originals are never touched either way.
+say) is left alone, and the originals are never touched either way. Watched folders keep their own
+undo, so they never replace yours: use **Undo** on the watched folder's notification (or **Undo
+last watched-folder conversion** in the tray menu when notifications have no buttons).
 
 ![Converting holiday.jpg to PNG by mistake, then Undo on the notification: the PNG goes to the Recycle Bin](docs/media/undo.gif)
 
@@ -222,18 +235,19 @@ Settings is live: hover and click it, and switch it between image, video, audio 
 
 - **Wheel**: **theme** (same as Windows, following it live, or light or dark, for the wheel and
   every window), **wheel style** (Classic, Facet or Halo), **size** (200–360 px),
-  **background opacity**, and **accent colour** (presets or any custom colour; the tray icon follows it).
-  Halo shows a file preview at the centre and names the selected action beneath it.
+  **background opacity** (40–100%), and **accent colour** (presets or any custom colour; the tray
+  icon follows it)
 - **Buttons**: for each kind of file, move buttons up and down (higher ones get a place on the ring
   first, the rest go behind More), hide the ones you never use, and delete your own buttons. Each
   one says where it ends up. Dialog buttons stay left of More whatever the order. **Adapt to how you
   use it** (on by default) puts the buttons you use most first, until you set an order yourself
 - **General**: which **gestures** are on (right-click, Shift, the Ctrl+Alt+C shortcut), **Apps**
-  (which apps the drag gestures work in, switching between only listed apps or every app except
-  listed ones, adding apps, and **Recently ignored**), **notifications** when conversions finish and
-  when Circularity starts (problems always show), and **start at sign-in**: the same Windows
-  sign-in entry the installer's checkbox creates, so the two always agree; it also notices (and,
-  when ticked, undoes) "Disabled" in Task Manager's Startup apps
+  (where drag gestures work: **Only in these apps** by default or **In every app except these**,
+  ticking apps on or off, **Add app…**, and **Recently ignored** to add an app that was just
+  ignored in one click), **notifications** when conversions finish and when Circularity starts
+  (problems always show), and **start at sign-in**: the same Windows sign-in entry the installer's
+  checkbox creates, so the two always agree; it also notices (and, when ticked, undoes) "Disabled"
+  in Task Manager's Startup apps
 - **Features**: where to **save converted files** (next to the original, or a folder you choose),
   **watched folders** (above), **copy converted files to the clipboard** when conversions finish (the files
   themselves, like Ctrl+C in File Explorer, so you can paste them into another folder or app), and
@@ -247,7 +261,8 @@ Settings is live: hover and click it, and switch it between image, video, audio 
 - **About**: what Circularity found on this PC (FFmpeg, Office, WebView2, PDFium, Windows) and
   **Copy diagnostics**, which puts that list and the end of the log on the clipboard for a bug report
 
-Changes apply live, with a preview, and are saved to `%APPDATA%\Circularity\settings.json`.
+Changes apply live, with a preview, and are saved to `%APPDATA%\Circularity\settings.json` (or
+`Data\settings.json` in portable mode).
 
 ## Build the installer
 
@@ -325,10 +340,17 @@ A tray icon appears with a "Circularity is running" notification. Right-click it
 
 ## Test it
 
-A console harness generates sample video, audio and image files with FFmpeg, runs every supported
-conversion, resize, crop and compression through the real queue, and checks the outputs decode
-cleanly, have the right pixel sizes, and fit under the requested file size. It also checks naming,
-unsupported formats, batches, progress and cancellation.
+Unit tests cover settings, paths, gesture app rules, button ordering, wheel styles, undo records
+and update URL checks (224 tests):
+
+```bash
+dotnet test src/Circularity.UnitTests
+```
+
+A console smoke harness generates sample video, audio and image files with FFmpeg, runs every
+supported conversion, resize, crop and compression through the real queue, and checks the outputs
+decode cleanly, have the right pixel sizes, and fit under the requested file size (125 checks). It
+also checks naming, unsupported formats, batches, progress and cancellation:
 
 ```bash
 dotnet run --project src/EngineSmokeTest
@@ -343,6 +365,10 @@ PNGs, to check the look:
 ```bash
 dotnet run --project src/EngineSmokeTest -- --render-previews previews
 ```
+
+`--render-designs <folder>` renders Classic, Facet and Halo across light and dark themes and runs
+contrast and hit-target checks. `--fps-test [--software] [--style classic|facet|halo]` measures
+wheel frame intervals across intro, hover, More and outro, and `--bench-wheel` times wheel rebuilds.
 
 And it can do a real drag-and-drop onto the wheel with synthetic mouse input, checking that
 dropping on a button picks it and that dragging off dismisses the wheel. **It moves your mouse for
@@ -409,6 +435,8 @@ smooth out over time.
 | `WheelWindow.xaml(.cs)` | Transparent, never-focused, topmost window; the drop target; dismisses when dragged off. |
 | `WheelFramePacer.cs` | Requests a WPF render frame at each display refresh while a wheel animation is running. |
 | `WheelView.cs` | Draws the wheel (also used for the live preview in Settings). |
+| `WheelView.Designs.cs` | The Facet and Halo wheel styles: colours, layout, aim arc and centre preview. |
+| `ShellThumbnail.cs` | Loads Windows shell thumbnails on a background STA thread with a small cache, used by Halo. |
 | `Formats.cs` | Which buttons (formats, tools, your own) to offer for the dropped files, in your order, and their icons. |
 | `AppPaths.cs` | Decides between portable (`Data\` next to the exe when `portable.txt` is present) and per-user AppData paths. |
 | `SettingsWindow.xaml(.cs)` / `Settings.cs` | Settings UI with live preview / the saved settings, presets and button order. |
@@ -426,7 +454,8 @@ smooth out over time.
 | `Engine/ConversionQueue.cs` | Background job queue (two at a time): progress, cancellation, per-drop batches, cleanup of failed output. |
 | `Engine/Operations.cs` | Convert / resize / crop / compress, and how a resize maps a source size to a new one. |
 | `Engine/IConverter.cs` | The interface each backend implements. |
-| `Engine/ImageConverter.cs` | Images via Windows Imaging Component, including EXIF rotation. |
+| `Engine/ImageConverter.cs` / `Engine/HeifWriter.cs` | Images via Windows Imaging Component (including EXIF rotation) and HEIC output via Windows' HEIF encoder. |
+| `Engine/SvgSafety.cs` | Strips external links and processing instructions from SVGs before rendering. |
 | `Engine/FfmpegConverter.cs` | Runs `ffmpeg.exe` for video/audio; reads video sizes, grabs preview frames, parses progress. |
 | `Engine/PdfConverter.cs` | PDF → images (PDFium, `Engine/Pdfium.cs`) and text (PdfPig); images/PDFs → one PDF (PdfPig). |
 | `Engine/WebPdfConverter.cs` | Markdown / HTML / TXT → PDF in a hidden WebView2; Markdown → HTML (Markdig). |
@@ -434,7 +463,7 @@ smooth out over time.
 | `Engine/Sta.cs` | Runs work on the single-threaded apartment thread WPF imaging and Office need. |
 | `Engine/OutputPaths.cs` | Picks a free output name (or folder) next to the original and reserves it, and remembers every result so watched folders skip them. |
 | `Engine/FolderWatcher.cs` | Watched folders: notices new files, waits until they've finished arriving, and batches them. |
-| `UndoLastConversion.cs` | "Undo last conversion": the last results, sent to the Recycle Bin unless they've changed since. |
+| `UndoLastConversion.cs` | "Undo last conversion": separate undo records for your own conversions and watched folders, sent to the Recycle Bin unless changed since. |
 | `Theme.cs` | Light / dark / same-as-Windows, for the wheel and the windows. |
 | `InstanceChannel.cs` | One running copy; later launches hand their files over a private named pipe. |
 | `CrashGuard.cs` | The safety net: saves crash reports, keeps going where it can, restarts after a fatal error. |
@@ -443,7 +472,8 @@ smooth out over time.
 | `WelcomeWindow.xaml(.cs)` | The first-run welcome. |
 | `TutorialWindow.xaml(.cs)` | The full tutorial: chapters, a wheel to try, and a practice picture. |
 | `StartAtSignIn.cs` | The start-at-sign-in toggle (shared with the installer). |
-| `App.xaml.cs` | Tray icon and menu, gesture checks, routing wheel buttons to dialogs and the queue, notifications. |
+| `App.xaml.cs` / `App.*.cs` | Startup and wiring, split across partial files: tray and notifications (`App.Tray.cs`), gestures and incoming files (`App.Input.cs`), wheel actions (`App.Actions.cs`), tool dialogs (`App.Tools.cs`), batch results and undo (`App.Results.cs`), update and usage timers (`App.Background.cs`), and settings/help windows (`App.Windows.cs`). |
+| `UsagePing.cs` | Opt-in anonymous daily usage count. |
 | `UpdateChecker.cs` / `UpdateWindow.xaml(.cs)` | "Check for updates": GitHub Releases, download, verify, upgrade. |
 
 ## Publishing a release
