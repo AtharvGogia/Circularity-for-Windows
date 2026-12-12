@@ -85,6 +85,71 @@ public class UndoLastConversionTests
     }
 
     [Fact]
+    public void AWatchedFolder_NeverReplacesTheUsersOwnUndo()
+    {
+        using var temp = new TempFolder();
+        var binned = new List<string>();
+        var records = new UndoRecords(path =>
+        {
+            binned.Add(path);
+            File.Delete(path);
+            return true;
+        });
+        string mine = temp.File("mine.png"), arrived = temp.File("arrived.png"), later = temp.File("later.png");
+
+        records.Remember(new[] { mine }, fromWatchedFolder: false);
+        records.Remember(new[] { arrived }, fromWatchedFolder: true);
+        Assert.Same(records.Watched, records.Of(fromWatchedFolder: true));
+        Assert.True(records.Own.Contains(mine));
+        Assert.True(records.Watched.Contains(arrived));
+
+        // A newer watched result replaces the older watched one, and only that.
+        records.Remember(new[] { later }, fromWatchedFolder: true);
+        Assert.False(records.Watched.Contains(arrived));
+        Assert.True(records.Own.Contains(mine));
+
+        // Undoing the user's own leaves the watched folder's still undoable.
+        Assert.Equal(1, records.Own.Undo().Removed);
+        Assert.Equal(new[] { mine }, binned);
+        Assert.True(File.Exists(later));
+        Assert.Equal(1, records.Watched.Count);
+
+        // A newer conversion of the user's own leaves the watched folder's alone, and undoing that
+        // watched folder's leaves the user's own.
+        string again = temp.File("again.png");
+        records.Remember(new[] { again }, fromWatchedFolder: false);
+        Assert.True(records.Watched.Contains(later));
+        Assert.Equal(1, records.Watched.Undo().Removed);
+        Assert.True(File.Exists(again));
+        Assert.True(records.Own.Contains(again));
+    }
+
+    [Fact]
+    public void TheSameName_InBothRecords_IsUndoneOnlyFromItsOwn()
+    {
+        // The user's result was deleted, and a watched folder then produced a file with the same name.
+        using var temp = new TempFolder();
+        var binned = new List<string>();
+        var records = new UndoRecords(path =>
+        {
+            binned.Add(path);
+            File.Delete(path);
+            return true;
+        });
+        string shared = temp.File("a.png", "the user's"), other = temp.File("b.png");
+        records.Remember(new[] { shared, other }, fromWatchedFolder: false);
+        File.Delete(shared);
+        File.WriteAllText(shared, "the watched folder's, a different size");
+        records.Remember(new[] { shared }, fromWatchedFolder: true);
+
+        // The watched folder's notification undoes only its own result, never the user's b.png.
+        Assert.Equal(new UndoOutcome(1, 0, 0), records.Of(fromWatchedFolder: true).Undo());
+        Assert.Equal(new[] { shared }, binned);
+        Assert.True(File.Exists(other));
+        Assert.True(records.Own.Contains(other));
+    }
+
+    [Fact]
     public void Remember_OnlyTheNewestResults()
     {
         using var temp = new TempFolder();

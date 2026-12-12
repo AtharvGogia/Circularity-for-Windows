@@ -31,6 +31,9 @@ internal static partial class SvgSafety
         using (var reader = XmlReader.Create(path, settings))
             document = XDocument.Load(reader);
         document.DocumentType?.Remove();
+        // <?xml-stylesheet href=...?> links a stylesheet from anywhere. Svg.Skia ignores it today (the smoke
+        // test checks), but nothing in a clean SVG needs a processing instruction, so none are kept.
+        document.DescendantNodes().OfType<XProcessingInstruction>().ToList().ForEach(pi => pi.Remove());
 
         foreach (var element in document.Descendants())
         {

@@ -9,6 +9,67 @@ namespace Circularity.UnitTests;
 public class SettingsMigrationTests
 {
     [Fact]
+    public void WheelStyle_DefaultsToClassic_AndIsCopiedByClone()
+    {
+        var settings = new Settings();
+        Assert.Equal(WheelStyle.Classic, settings.WheelStyle);
+        settings.WheelStyle = WheelStyle.Halo;
+        var clone = settings.Clone();
+        settings.WheelStyle = WheelStyle.Facet;
+        Assert.Equal(WheelStyle.Halo, clone.WheelStyle);
+    }
+
+    [Theory]
+    [InlineData("{}", "Classic")]
+    [InlineData("""{"WheelStyle": 404}""", "Classic")]
+    [InlineData("""{"WheelStyle": "Unknown", "WheelSize": 300}""", "Classic")]
+    [InlineData("""{"WheelStyle": "Facet"}""", "Facet")]
+    [InlineData("""{"WheelStyle": "Halo"}""", "Halo")]
+    public void WheelStyle_NormalizesAndPreservesOtherSettings(string json, string expected)
+    {
+        var settings = Settings.FromJson(json);
+        Assert.Equal(expected, settings.WheelStyle.ToString());
+        Assert.Equal(json.Contains("WheelSize") ? 300 : 260, settings.WheelSize);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{}")]
+    [InlineData("""{"Version": 2, "RightClickTrigger": false}""")]
+    public void GestureApps_StartWithTheOriginalAllowlist(string? json)
+    {
+        var settings = json == null ? new Settings() : Settings.FromJson(json);
+
+        Assert.Equal(GestureAppMode.OnlyListed, settings.GestureAppMode);
+        Assert.Equal(new[] { "explorer", "msedge", "chrome", "firefox", "brave", "opera", "vivaldi", "olk", "outlook", "thunderbird" },
+            settings.GestureApps.Select(app => app.ProcessName));
+        Assert.All(settings.GestureApps, app => Assert.True(app.Enabled));
+        var rules = new GestureAppRules(settings.GestureAppMode, settings.GestureApps);
+        Assert.True(rules.Allows("explorer"));
+        Assert.False(rules.Allows("dopus"));
+    }
+
+    [Fact]
+    public void GestureApps_KeepAnExplicitlyEmptyList()
+    {
+        var settings = Settings.FromJson("""{"GestureAppMode": "AllExceptListed", "GestureApps": []}""");
+
+        Assert.Empty(settings.GestureApps);
+        Assert.True(new GestureAppRules(settings.GestureAppMode, settings.GestureApps).Allows("dopus"));
+    }
+
+    [Fact]
+    public void GestureApps_CleanUpProcessNamesInHandEditedSettings()
+    {
+        var settings = Settings.FromJson("""
+            {"GestureApps": [null, {"ProcessName": " tool.EXE ", "Enabled": false},
+                {"ProcessName": "TOOL", "DisplayName": "Duplicate"}, {"ProcessName": " "}]}
+            """);
+
+        Assert.Equal(new GestureApp("tool", "tool", false), Assert.Single(settings.GestureApps));
+    }
+
+    [Fact]
     public void Migrate_Version1_MovesToCurrentVersion()
     {
         // Simulate loading v1 settings (no Version field = defaults to 1)
@@ -180,6 +241,25 @@ public class SettingsFileTests : IDisposable
     public SettingsFileTests() => Directory.CreateDirectory(_dir);
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    [Fact]
+    public void Save_ThenLoad_KeepsAppRuleChoices()
+    {
+        var settings = new Settings { GestureAppMode = GestureAppMode.AllExceptListed };
+        settings.GestureApps[0] = settings.GestureApps[0] with { Enabled = false };
+        settings.GestureApps.Add(new GestureApp("dopus", "Directory Opus"));
+        var copy = settings.Clone();
+        settings.GestureApps.Clear();
+
+        copy.Save(SettingsPath);
+        var loaded = Settings.Load(SettingsPath);
+
+        Assert.Equal(GestureAppMode.AllExceptListed, loaded.GestureAppMode);
+        Assert.Equal(copy.GestureApps, loaded.GestureApps);
+        var rules = new GestureAppRules(loaded.GestureAppMode, loaded.GestureApps);
+        Assert.True(rules.Allows("explorer"));
+        Assert.False(rules.Allows("DOpus"));
+    }
 
     [Fact]
     public void Save_ThenLoad_KeepsEverything_AndLeavesNoTemporaryFiles()

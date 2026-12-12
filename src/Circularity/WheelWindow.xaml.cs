@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
@@ -22,13 +25,15 @@ namespace Circularity;
 /// </summary>
 internal partial class WheelWindow : Window
 {
+    private const string DragHint = "Drag onto a button";
+
     /// <summary>Raised when a button is chosen, by drop or by click/keyboard.</summary>
     public event Action<string[], WheelAction>? ActionChosen;
 
     /// <summary>Whether an installed converter can apply an operation to a file; decides which buttons appear.</summary>
     public Func<string, Engine.Operation, bool> CanHandle { get; set; } = (_, _) => true;
 
-    private readonly WheelView _view = new();
+    private readonly WheelView _view;
     private readonly DropFeedback _feedback = new();
     private readonly DispatcherTimer _dropTimer;
     private readonly DispatcherTimer _leaveTimer;
@@ -39,11 +44,18 @@ internal partial class WheelWindow : Window
     private string? _lastDragLabel;
     private Settings _settings = new();
     private IntPtr _hwnd;
+    private CancellationTokenSource? _thumbCts;
+    private int _thumbGeneration;
+    private string? _thumbFile;
 
     public WheelWindow()
     {
+        _view = new WheelView(DragHint);
         InitializeComponent();
         Content = _view;
+        Width = Height = _view.Extent;
+        var framePacer = new WheelFramePacer(Dispatcher);
+        _view.AnimationStarted += d => { if (IsVisible) framePacer.Start(d); };
 
         // The hook sees the mouse button come up before OLE delivers the drop to us,
         // so wait briefly for the drop before hiding.
@@ -75,6 +87,9 @@ internal partial class WheelWindow : Window
             Native.SetWindowLong(_hwnd, Native.GWL_EXSTYLE, ex | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW);
         };
 
+        var preparation = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, PrepareWindow);
+        Closed += (_, _) => preparation.Abort();
+
         // In click mode, clicking anywhere else (or switching apps) cancels.
         Deactivated += (_, _) =>
         {
@@ -87,12 +102,38 @@ internal partial class WheelWindow : Window
         IsVisibleChanged += (_, _) =>
         {
             if (!IsVisible)
+            {
                 _clickMode = false;
+                CancelThumbnail();
+                framePacer.Stop();
+            }
         };
     }
 
     /// <summary>Showing and not on its way out.</summary>
     public bool IsOpen => IsVisible && !_closing;
+
+    /// <summary>
+    /// Prepares the native drop target and a representative button layout while the dispatcher is
+    /// idle. A fully transparent, click-through show lets WPF load its fonts and lay out the content
+    /// before the first drag needs it.
+    /// </summary>
+    private void PrepareWindow()
+    {
+        if (_hwnd != IntPtr.Zero)
+            return;
+
+        SetActivatable(false);
+        SetClickThrough(true);
+        Opacity = 0;
+        var (_, actions) = Formats.ActionsFor(new[] { "photo.jpg" }, CanHandle, _settings);
+        _view.SetActions(actions, "photo.jpg", "3.4 MB");
+        _view.PrepareArcShadow();
+        Show();
+        Hide();
+        _view.SetActions(Array.Empty<WheelAction>(), DragHint);
+        SetClickThrough(false);
+    }
 
     /// <summary>
     /// Fades the wheel out, then hides it. While fading it lets the mouse and drags pass straight through,
@@ -104,6 +145,7 @@ internal partial class WheelWindow : Window
             return;
         _closing = true;
         _clickMode = false;
+        CancelThumbnail();
         SetClickThrough(true);
         _view.PlayOutro(() =>
         {
@@ -139,9 +181,12 @@ internal partial class WheelWindow : Window
         _leaveTimer.Stop();
         _dropped = false;
         _clickMode = false;
+        CancelThumbnail();
+        _view.SetThumbnail(null);
+        _view.KeyboardFocus = false;
         SetActivatable(false);
         _view.ArcAbove = ArcShouldOpenAbove(x, y);
-        _view.SetActions(Array.Empty<WheelAction>(), "Drag onto a button");
+        _view.SetActions(Array.Empty<WheelAction>(), DragHint);
         _view.SetHot(-1);
         Reveal(x, y, keepOnScreen: false);
     }
@@ -152,19 +197,21 @@ internal partial class WheelWindow : Window
         _dropTimer.Stop();
         _leaveTimer.Stop();
         _clickFiles = files;
+        _view.KeyboardFocus = false;
         var (label, actions) = Formats.ActionsFor(files, CanHandle, _settings);
         Log.Write($"Wheel opened for {files.Length} file(s) ({string.Join(", ", files.Select(Formats.NormalizedExtension).Distinct())}), {actions.Length} button(s) ({label}).");
         // Decided before the wheel is kept on screen, so near the bottom edge it flips rather than
         // being pushed a long way up from the cursor to make room for the arc.
         _view.ArcAbove = ArcShouldOpenAbove(x, y);
         var (centerLabel, centerDetail) = Formats.CenterText(files, label, actions.Length);
-        _view.SetActions(actions, centerLabel, centerDetail);
+        _view.SetActions(actions, centerLabel, centerDetail, files.Length > 0 ? files[0] : null, files.Length);
         _view.SetHot(-1);
 
         SetActivatable(true);
         // Moving the wheel (rather than letting it hang off a screen edge) is safe here: nothing is
         // being dragged, so the cursor ending up over a button doesn't choose it.
         Reveal(x, y, keepOnScreen: true);
+        LoadThumbnailFor(files, Native.ScaleAt(x, y));
         _clickMode = true;
         WindowHelpers.ForceForeground(this);
         Keyboard.Focus(this);
@@ -193,22 +240,22 @@ internal partial class WheelWindow : Window
     }
 
     /// <summary>
-    /// Show invisibly, move with Win32 (physical pixels), then reveal. Moving to a monitor with a
-    /// different DPI makes WPF resize the window, so centre once more after that settles.
+    /// Positions the hidden window in physical pixels before WPF can render it. Moving to a monitor
+    /// with a different DPI can resize it, so check the centre again after WPF applies the new size.
     /// </summary>
     private void Reveal(int x, int y, bool keepOnScreen)
     {
         _closing = false;
         SetClickThrough(false);
         Opacity = 0;
-        Show();
         CenterOn(x, y, keepOnScreen);
+        Show();
         Opacity = 1;
         _view.PlayIntro();
-        Dispatcher.BeginInvoke(() => CenterOn(x, y, keepOnScreen), DispatcherPriority.Loaded);
+        Dispatcher.BeginInvoke(() => CenterOn(x, y, keepOnScreen, raise: false), DispatcherPriority.Loaded);
     }
 
-    private void CenterOn(int x, int y, bool keepOnScreen)
+    private void CenterOn(int x, int y, bool keepOnScreen, bool raise = true)
     {
         Native.GetWindowRect(_hwnd, out var r);
         int w = r.Right - r.Left, h = r.Bottom - r.Top;
@@ -218,8 +265,10 @@ internal partial class WheelWindow : Window
             x = Math.Clamp(x, area.Left + w / 2, Math.Max(area.Left + w / 2, area.Right - w / 2));
             y = Math.Clamp(y, area.Top + h / 2, Math.Max(area.Top + h / 2, area.Bottom - h / 2));
         }
-        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x - w / 2, y - h / 2, 0, 0,
-            Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        int left = x - w / 2, top = y - h / 2;
+        if (raise || left != r.Left || top != r.Top)
+            Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, left, top, 0, 0,
+                Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
     }
 
     /// <summary>Drag mode must never steal focus from the app being dragged from; click mode needs it for keys.</summary>
@@ -237,7 +286,10 @@ internal partial class WheelWindow : Window
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (_clickMode)
+        {
+            _view.KeyboardFocus = false;
             _view.SetHot(_view.HitTest(e.GetPosition(_view)));
+        }
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
@@ -288,14 +340,18 @@ internal partial class WheelWindow : Window
                 break;
             // Around the ring: clockwise / anticlockwise, starting from the top button.
             case Key.Right or Key.Down or Key.Tab when ring.Count > 0:
+                _view.KeyboardFocus = true;
                 _view.SetHot(ring[onRing < 0 ? 0 : (onRing + 1) % ring.Count]);
                 break;
             case Key.Left or Key.Up when ring.Count > 0:
+                _view.KeyboardFocus = true;
                 _view.SetHot(ring[onRing < 0 ? ring.Count - 1 : (onRing - 1 + ring.Count) % ring.Count]);
                 break;
             default:
                 return;
         }
+        if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Tab)
+            _view.KeyboardFocus = true;
         e.Handled = true;
     }
 
@@ -360,7 +416,8 @@ internal partial class WheelWindow : Window
             Log.Write(entry);
         _lastDragLabel = label;
         var (centerLabel, centerDetail) = files == null ? (label, null) : Formats.CenterText(files, label, actions.Length);
-        _view.SetActions(actions, centerLabel, centerDetail);
+        _view.SetActions(actions, centerLabel, centerDetail, files is { Length: > 0 } ? files[0] : null, files?.Length ?? 0);
+        LoadThumbnailFor(files, VisualTreeHelper.GetDpi(this).DpiScaleX);
         _feedback.Enter(_hwnd, e.Data, DragDropEffects.None);
         UpdateHot(e);
     }
@@ -368,6 +425,7 @@ internal partial class WheelWindow : Window
     protected override void OnDragOver(DragEventArgs e)
     {
         _leaveTimer.Stop();
+        _view.KeyboardFocus = false;
         UpdateHot(e);
     }
 
@@ -449,4 +507,59 @@ internal partial class WheelWindow : Window
 
     private static string[]? GetFiles(DragEventArgs e) =>
         e.Data.GetDataPresent(DataFormats.FileDrop) ? e.Data.GetData(DataFormats.FileDrop) as string[] : null;
+
+    private void CancelThumbnail()
+    {
+        _thumbGeneration++;
+        _thumbFile = null;
+        if (_thumbCts != null)
+        {
+            _thumbCts.Cancel();
+            _thumbCts.Dispose();
+            _thumbCts = null;
+        }
+    }
+
+    private void LoadThumbnailFor(string[]? files, double dpiScale)
+    {
+        if (_settings.WheelStyle != WheelStyle.Halo || files == null || files.Length == 0)
+        {
+            if (_thumbFile != null)
+            {
+                CancelThumbnail();
+                _view.SetThumbnail(null);
+            }
+            return;
+        }
+
+        string path = files[0];
+        if (string.Equals(path, _thumbFile, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        CancelThumbnail();
+        _thumbFile = path;
+        int pixelSize = _view.HaloThumbnailPixelSize(dpiScale);
+        if (ShellThumbnail.TryGetCached(path, pixelSize, out var cached) && cached != null)
+        {
+            _view.SetThumbnail(cached, animate: false);
+            return;
+        }
+
+        _view.SetThumbnail(null);
+        var cts = _thumbCts = new CancellationTokenSource();
+        int generation = _thumbGeneration;
+        _ = LoadThumbnailAsync(path, pixelSize, generation, cts.Token);
+    }
+
+    private async Task LoadThumbnailAsync(string path, int pixelSize, int generation, CancellationToken token)
+    {
+        var bitmap = await ShellThumbnail.LoadAsync(path, pixelSize, token).ConfigureAwait(false);
+        if (bitmap == null || token.IsCancellationRequested)
+            return;
+        await Dispatcher.BeginInvoke(() =>
+        {
+            if (generation == _thumbGeneration && IsOpen && _settings.WheelStyle == WheelStyle.Halo)
+                _view.SetThumbnail(bitmap, animate: true);
+        });
+    }
 }

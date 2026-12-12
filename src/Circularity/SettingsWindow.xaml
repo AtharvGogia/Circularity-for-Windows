@@ -63,6 +63,10 @@
                                 <RadioButton x:Name="DarkTheme" Content="Dark" GroupName="Theme" MinWidth="0" />
                             </WrapPanel>
 
+                            <TextBlock Text="Wheel style" Margin="0,16,0,4" />
+                            <ComboBox x:Name="WheelStyleCombo" HorizontalAlignment="Left" MinWidth="150"
+                                      AutomationProperties.Name="Wheel style" />
+
                             <TextBlock Text="Size" Margin="0,16,0,4" />
                             <DockPanel>
                                 <TextBlock x:Name="SizeText" DockPanel.Dock="Right" Width="64" TextAlignment="Right" VerticalAlignment="Center" />
@@ -102,14 +106,32 @@
                     </DockPanel>
                 </TabItem>
 
-                <TabItem Header="General">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <TabItem x:Name="GeneralTab" Header="General">
+                    <ScrollViewer x:Name="GeneralScroll" VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="4,12,12,8">
                             <TextBlock Text="Gestures" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
                             <TextBlock Text="While dragging a file with the left button:" Opacity="0.75" Margin="0,0,0,8" />
                             <CheckBox x:Name="RightClickCheck" Content="Press the right mouse button" />
                             <CheckBox x:Name="ShiftCheck" Content="Press Shift (works on touchpads)" Margin="0,4,0,0" />
                             <CheckBox x:Name="HotkeyCheck" Content="Ctrl+Alt+C opens the wheel for selected files" Margin="0,12,0,0" />
+
+                            <TextBlock x:Name="GestureAppsHeading" Text="Apps" FontSize="16" FontWeight="SemiBold" Margin="0,24,0,4" />
+                            <TextBlock Text="Some apps, like games and design tools, use right-click while dragging, so the gesture is limited to a few apps by default."
+                                       TextWrapping="Wrap" Opacity="0.7" Margin="0,0,0,8" />
+                            <DockPanel Margin="0,0,0,6">
+                                <Button x:Name="AddGestureAppButton" DockPanel.Dock="Right" Content="Add app…" Click="AddGestureApp_Click" Margin="12,0,0,0" />
+                                <ComboBox x:Name="GestureAppModeCombo" HorizontalAlignment="Left" MinWidth="220"
+                                          AutomationProperties.Name="Where drag gestures work" SelectionChanged="GestureAppMode_Changed">
+                                    <ComboBoxItem Content="Only in these apps" />
+                                    <ComboBoxItem Content="In every app except these" />
+                                </ComboBox>
+                            </DockPanel>
+                            <StackPanel x:Name="RecentlyIgnoredPanel" Margin="0,8,0,4" Visibility="Collapsed">
+                                <TextBlock Text="Recently ignored" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                <StackPanel x:Name="RecentlyIgnoredList" />
+                                <Separator Margin="0,4,0,0" />
+                            </StackPanel>
+                            <StackPanel x:Name="GestureAppsPanel" />
 
                             <TextBlock Text="Notifications" FontSize="16" FontWeight="SemiBold" Margin="0,24,0,8" />
                             <CheckBox x:Name="NotifyFinishCheck" Content="When a conversion finishes" />
@@ -118,6 +140,7 @@
 
                             <TextBlock Text="Startup" FontSize="16" FontWeight="SemiBold" Margin="0,24,0,8" />
                             <CheckBox x:Name="StartupCheck" Content="Start Circularity when I sign in to Windows" />
+                            <TextBlock x:Name="StartupPortableNote" Text="Not available in the portable version." Opacity="0.65" Margin="24,4,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>

@@ -165,9 +165,9 @@ internal sealed partial class FfmpegConverter : IConverter
         {
             process.Kill(entireProcessTree: true);
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
         {
-            // Already exited.
+            // Already exited, or exiting as it was told to stop.
         }
     }
 
@@ -302,11 +302,27 @@ internal sealed partial class FfmpegConverter : IConverter
             startInfo.ArgumentList.Add(arg);
 
         // With no output file ffmpeg prints the stream info and exits with an error code; that's expected.
+        // It normally takes a moment, but a file it can't make sense of or a drive that has gone away gets
+        // 30 seconds, and a probe that's cancelled or runs out of time doesn't leave ffmpeg running.
+        cancellationToken.ThrowIfCancellationRequested();
         using var process = Process.Start(startInfo)!;
-        string info = await process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
-        return ParseInfo(info);
+        using var timeLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeLimit.CancelAfter(ProbeTimeLimit);
+        try
+        {
+            string info = await process.StandardError.ReadToEndAsync(timeLimit.Token);
+            await process.WaitForExitAsync(timeLimit.Token);
+            return ParseInfo(info);
+        }
+        catch (OperationCanceledException)
+        {
+            TryKill(process);
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("Reading the file took too long.");
+        }
     }
+
+    private static readonly TimeSpan ProbeTimeLimit = TimeSpan.FromSeconds(30);
 
     internal static MediaInfo ParseInfo(string info)
     {

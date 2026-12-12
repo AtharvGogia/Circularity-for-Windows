@@ -44,6 +44,31 @@ first time: choose **More info → Run anyway**.
 To update later, right-click the tray icon → **Check for updates…** (or use the button in Settings),
 or turn on automatic checks in Settings → Features.
 
+### Portable & Scoop
+
+Available from version 0.6.3. If you'd rather not run an installer (or want to carry Circularity
+on a USB stick), download `Circularity-x.y.z-portable.zip` from the
+[Releases page](https://github.com/AtharvGogia/Circularity-for-Windows/releases), unpack it
+anywhere and run `Circularity.exe` — or install it with [Scoop](https://scoop.sh/):
+
+```bash
+scoop bucket add circularity https://github.com/AtharvGogia/Circularity-for-Windows
+scoop install circularity
+```
+
+What's different in the portable version:
+
+- **Self-contained data**: a `portable.txt` file beside `Circularity.exe` keeps settings, logs,
+  crash reports and WebView2 data inside a `Data` folder next to the app (Scoop persists `Data`
+  across updates). Delete `portable.txt` to use the normal per-user folders instead.
+- **No registry or Explorer hooks**: there is no right-click **Convert with Circularity** /
+  **Send to** menu entry and no **Start at sign-in** toggle.
+- **Plain notifications**: finished notifications are tray balloons without Open, Open folder or
+  Undo buttons; clicking one shows the result in File Explorer, and **Undo** lives in the tray menu
+  (including **Undo last watched-folder conversion** after a watched folder runs).
+- **Manual updates**: **Check for updates…** still checks GitHub and links to the release page to
+  download the new portable zip (or run `scoop update circularity` if installed with Scoop).
+
 The first time it starts, a short welcome shows you the gesture, and there's a full tutorial under
 **Help** whenever you want it. Thanks for giving it a try!
 
@@ -196,16 +221,19 @@ Double-click the tray icon (or right-click → **Settings…**) for the followin
 Settings is live: hover and click it, and switch it between image, video, audio and document files.
 
 - **Wheel**: **theme** (same as Windows, following it live, or light or dark, for the wheel and
-  every window), **size** (200–360 px), **background opacity**, and **accent colour** (presets or
-  any custom colour; the tray icon follows it)
+  every window), **wheel style** (Classic, Facet or Halo), **size** (200–360 px),
+  **background opacity**, and **accent colour** (presets or any custom colour; the tray icon follows it).
+  Halo shows a file preview at the centre and names the selected action beneath it.
 - **Buttons**: for each kind of file, move buttons up and down (higher ones get a place on the ring
   first, the rest go behind More), hide the ones you never use, and delete your own buttons. Each
   one says where it ends up. Dialog buttons stay left of More whatever the order. **Adapt to how you
   use it** (on by default) puts the buttons you use most first, until you set an order yourself
-- **General**: which **gestures** are on (right-click, Shift, the Ctrl+Alt+C shortcut),
-  **notifications** when conversions finish and when Circularity starts (problems always show), and
-  **start at sign-in**: the same Windows sign-in entry the installer's checkbox creates, so the two
-  always agree; it also notices (and, when ticked, undoes) "Disabled" in Task Manager's Startup apps
+- **General**: which **gestures** are on (right-click, Shift, the Ctrl+Alt+C shortcut), **Apps**
+  (which apps the drag gestures work in, switching between only listed apps or every app except
+  listed ones, adding apps, and **Recently ignored**), **notifications** when conversions finish and
+  when Circularity starts (problems always show), and **start at sign-in**: the same Windows
+  sign-in entry the installer's checkbox creates, so the two always agree; it also notices (and,
+  when ticked, undoes) "Disabled" in Task Manager's Startup apps
 - **Features**: where to **save converted files** (next to the original, or a folder you choose),
   **watched folders** (above), **copy converted files to the clipboard** when conversions finish (the files
   themselves, like Ctrl+C in File Explorer, so you can paste them into another folder or app), and
@@ -234,7 +262,8 @@ It produces, in `artifacts\`:
 | Output | What it is | Size |
 | --- | --- | --- |
 | `artifacts\CircularitySetup-x.y.z.exe` | The installer to hand out | ~74 MB |
-| `artifacts\Circularity\Circularity.exe` | The app itself, in a self-contained folder that also runs without installing (e.g. from a USB stick) | ~250 MB folder |
+| `artifacts\Circularity-x.y.z-portable.zip` | Portable zip (includes `portable.txt` so all data stays in `Data\` beside the exe) | ~90 MB |
+| `artifacts\Circularity\Circularity.exe` | The self-contained app folder packed into both the installer and the portable zip | ~250 MB folder |
 
 The installer:
 
@@ -354,8 +383,10 @@ Everything the hooks decide is written to `%LOCALAPPDATA%\Circularity\log.txt`.
 These are the rough edges I know about. Some come from how Windows works; the rest I'd like to
 smooth out over time.
 
-- The gestures only arm when the app you drag from is on an allowlist (Explorer and the main
-  browsers and mail apps, see `App.xaml.cs`) and nothing full-screen is running.
+- The drag gestures work in File Explorer, on the desktop, and in Edge, Chrome, Firefox, Brave,
+  Opera, Vivaldi, Outlook and Thunderbird by default. To add an app or switch to **In every app
+  except these**, open **Settings → General → Apps**. If a gesture was ignored, you can add the app
+  from **Recently ignored** there. Gestures stay out of the way while an app is full screen.
 - Dragging from an app running as administrator won't drop onto the wheel; Windows blocks
   drops from elevated apps into normal ones.
 - Saving as HEIC needs Microsoft's HEVC extension (Windows' HEIF encoder uses it). On PCs without it
@@ -374,10 +405,15 @@ smooth out over time.
 | File | What it does |
 | --- | --- |
 | `GestureHook.cs` | Mouse + keyboard hooks on their own thread; detects right-click or Shift mid-drag and swallows it. |
+| `GestureAppRules.cs` | Decides whether the drag gesture is allowed in the app under the cursor, and remembers recently ignored ones. |
 | `WheelWindow.xaml(.cs)` | Transparent, never-focused, topmost window; the drop target; dismisses when dragged off. |
+| `WheelFramePacer.cs` | Requests a WPF render frame at each display refresh while a wheel animation is running. |
 | `WheelView.cs` | Draws the wheel (also used for the live preview in Settings). |
 | `Formats.cs` | Which buttons (formats, tools, your own) to offer for the dropped files, in your order, and their icons. |
+| `AppPaths.cs` | Decides between portable (`Data\` next to the exe when `portable.txt` is present) and per-user AppData paths. |
 | `SettingsWindow.xaml(.cs)` / `Settings.cs` | Settings UI with live preview / the saved settings, presets and button order. |
+| `SettingsWindow.GestureApps.cs` | The Apps section of Settings → General: mode, allowed/blocked apps list, and recently ignored apps. |
+| `GestureAppPicker.xaml(.cs)` | Dialog for picking a running app or executable to add to the gesture apps list. |
 | `PresetNamer.cs` | The "also add this as a button on the wheel" option in the Resize and Compress windows. |
 | `DropFeedback.cs` | The label under a dragged file ("Convert to PNG", "Cancel") while it's over the wheel. |
 | `Diagnostics.cs` | What was found on this PC, for the About tab and "Copy diagnostics". |
@@ -416,10 +452,12 @@ Releases are built and published by hand. CI only builds and tests each push.
 
 1. Set `<Version>` in `src/Circularity/Circularity.csproj` to `x.y.z`.
 2. Write the release notes in `docs/releases/x.y.z.md`, ending with a "For developers" section.
-3. Commit and push, then build the installer with `build\build.ps1`
-   (`artifacts\CircularitySetup-x.y.z.exe`).
-4. Publish it, tagged `vx.y.z`:
-   `gh release create vx.y.z artifacts\CircularitySetup-x.y.z.exe --title "Circularity x.y.z" --notes-file docs/releases/x.y.z.md --target <full commit SHA>`
+3. Build the installer and portable zip with `build\build.ps1`
+   (`artifacts\CircularitySetup-x.y.z.exe` and `artifacts\Circularity-x.y.z-portable.zip`).
+4. Update `bucket\circularity.json` with the new `version`, `url`, and the SHA-256 of the portable
+   zip from `Get-FileHash artifacts\Circularity-x.y.z-portable.zip -Algorithm SHA256`.
+5. Commit and push, then publish both the installer and the portable zip, tagged `vx.y.z`:
+   `gh release create vx.y.z artifacts\CircularitySetup-x.y.z.exe artifacts\Circularity-x.y.z-portable.zip --title "Circularity x.y.z" --notes-file docs/releases/x.y.z.md --target <full commit SHA>`
 
 Whatever is written in the release's description is shown in the update window as "what's new".
 The repository has to be public for the updater to see releases.

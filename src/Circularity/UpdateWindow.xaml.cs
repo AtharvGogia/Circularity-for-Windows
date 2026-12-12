@@ -36,10 +36,21 @@ internal partial class UpdateWindow : Window
     {
         Progress.Visibility = Visibility.Collapsed;
         Heading.Text = $"Circularity {version} is available";
-        Detail.Text = $"You have {Diagnostics.AppVersion()}.";
+        Detail.Text = AppPaths.IsPortable
+            ? $"You have {Diagnostics.AppVersion()} (Portable). Download the new portable zip from GitHub to update."
+            : $"You have {Diagnostics.AppVersion()}.";
         ShowNotes(notes, version);
-        ReleasePageButton.Visibility = Visibility.Visible;
-        InstallButton.Visibility = Visibility.Visible;
+        if (AppPaths.IsPortable)
+        {
+            ReleasePageButton.Visibility = Visibility.Collapsed;
+            InstallButton.Content = "Download the new portable zip";
+            InstallButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ReleasePageButton.Visibility = Visibility.Visible;
+            InstallButton.Visibility = Visibility.Visible;
+        }
     }
 
     private async System.Threading.Tasks.Task CheckAsync()
@@ -64,15 +75,26 @@ internal partial class UpdateWindow : Window
             }
 
             Heading.Text = $"Circularity {_update.Tag.TrimStart('v')} is available";
-            Detail.Text = $"You have {Diagnostics.AppVersion()}.";
             if (_update.Notes.Length > 0)
             {
                 ShowNotes(_update.Notes, _update.Tag.TrimStart('v'));
                 NotesBox.Visibility = Visibility.Visible;
             }
-            InstallButton.Visibility = _update.InstallerUrl != null ? Visibility.Visible : Visibility.Collapsed;
-            if (_update.InstallerUrl == null)
-                Detail.Text += " This release has no installer attached; get it from GitHub.";
+
+            if (AppPaths.IsPortable)
+            {
+                Detail.Text = $"You have {Diagnostics.AppVersion()} (Portable). Download the new portable zip from GitHub to update.";
+                ReleasePageButton.Visibility = Visibility.Collapsed;
+                InstallButton.Content = "Download the new portable zip";
+                InstallButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                Detail.Text = $"You have {Diagnostics.AppVersion()}.";
+                InstallButton.Visibility = _update.InstallerUrl != null ? Visibility.Visible : Visibility.Collapsed;
+                if (_update.InstallerUrl == null)
+                    Detail.Text += " This release has no installer attached; get it from GitHub.";
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)
         {
@@ -104,6 +126,11 @@ internal partial class UpdateWindow : Window
 
     private async void Install_Click(object sender, RoutedEventArgs e)
     {
+        if (AppPaths.IsPortable)
+        {
+            OpenReleasePage();
+            return;
+        }
         if (_update == null)
             return;
         InstallButton.IsEnabled = false;
@@ -135,8 +162,21 @@ internal partial class UpdateWindow : Window
         }
     }
 
-    private void ReleasePage_Click(object sender, RoutedEventArgs e) =>
-        Process.Start(new ProcessStartInfo(_update?.PageUrl ?? UpdateChecker.ReleasesPage) { UseShellExecute = true });
+    private void ReleasePage_Click(object sender, RoutedEventArgs e) => OpenReleasePage();
+
+    private void OpenReleasePage()
+    {
+        string url = UpdateChecker.SafeReleasePageUrl(_update?.PageUrl);
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Log.Write($"Couldn't open the release page: {ex.Message}");
+            Detail.Text = $"Couldn't open your browser. Visit {url} to download the update.";
+        }
+    }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 }

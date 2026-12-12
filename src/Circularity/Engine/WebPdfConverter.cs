@@ -180,8 +180,7 @@ internal sealed class WebPdfConverter : IConverter, IDisposable
         {
             if (_controller == null)
             {
-                string dataFolder = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Circularity", "WebView2");
+                string dataFolder = AppPaths.WebView2Folder;
                 // Every connection goes to a "proxy" that isn't there, loopback included. Blocking requests
                 // (see LockDown) isn't enough on its own: the browser opens connections early, to save time,
                 // before a page's requests are even made.

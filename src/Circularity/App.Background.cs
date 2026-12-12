@@ -137,7 +137,9 @@ public partial class App
             _settings.LastNotifiedUpdate = update.Tag;
             _settings.Save();
             Notify($"Circularity {update.Tag.TrimStart('v')} is available",
-                $"You have {Diagnostics.AppVersion()}. Click to see what's new and update.",
+                AppPaths.IsPortable
+                    ? $"You have {Diagnostics.AppVersion()} (Portable). Click to see what's new and download the new zip."
+                    : $"You have {Diagnostics.AppVersion()}. Click to see what's new and update.",
                 Forms.ToolTipIcon.Info,
                 onClick: OpenUpdates);
         }

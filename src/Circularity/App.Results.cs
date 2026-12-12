@@ -34,10 +34,11 @@ public partial class App
             });
         }
 
-        // The newest results are what "Undo last conversion" removes.
+        // The newest results are what "Undo last conversion" removes. A watched folder's are kept apart, so
+        // a file arriving in one never takes the place of the user's own last conversion.
         if (succeeded.Count > 0)
         {
-            _undo.Remember(succeeded.Select(j => j.OutputPath!));
+            _undo.Remember(succeeded.Select(j => j.OutputPath!), batch.FromWatchedFolder);
             UpdateUndoItem();
         }
 
@@ -83,10 +84,25 @@ public partial class App
             if (copiedToClipboard > 0)
                 body += copiedToClipboard == 1 ? "\nFile copied to clipboard." : "\nFiles copied to clipboard.";
 
-            // With Open and Open folder buttons where Windows allows; otherwise the tray's own balloon.
+            // With Open and Open folder buttons where Windows allows; portable mode uses the tray's
+            // own balloon so nothing is registered under HKCU.
             string first = succeeded[0].OutputPath!;
-            if (!FinishedToast.TryShow(title, body, first, single: succeeded.Count == 1, canUndo: _undo.Contains(first)))
+            bool shownAsToast = !AppPaths.IsPortable
+                && FinishedToast.TryShow(title, body, first, single: succeeded.Count == 1, canUndo: _undo.Of(batch.FromWatchedFolder).Contains(first), undoWatched: batch.FromWatchedFolder);
+            if (!shownAsToast)
+            {
+                if (!AppPaths.IsPortable && !_toastFallback)
+                {
+                    _toastFallback = true;
+                    UpdateUndoItem();
+                }
                 Notify(title, body + "\nClick to show.", Forms.ToolTipIcon.Info, openOnClick: first);
+            }
+            else if (_toastFallback)
+            {
+                _toastFallback = false;
+                UpdateUndoItem();
+            }
         }
         else
         {
@@ -140,15 +156,18 @@ public partial class App
         }
     }
 
-    /// <summary>Sends the last conversion's results to the Recycle Bin, and says what happened.</summary>
-    private void UndoLast()
+    /// <summary>Sends the user's last conversion's results to the Recycle Bin, and says what happened.</summary>
+    private void UndoLast() => Undo(_undo.Own);
+
+    /// <summary>Sends one record's results to the Recycle Bin, and says what happened.</summary>
+    private void Undo(UndoLastConversion record)
     {
-        if (_undo.Count == 0)
+        if (record.Count == 0)
         {
             Notify("Nothing to undo", "Only the most recent conversion can be undone, once.", Forms.ToolTipIcon.Info);
             return;
         }
-        var outcome = _undo.Undo();
+        var outcome = record.Undo();
         UpdateUndoItem();
         Log.Write($"Undo: {outcome.Removed} moved to the Recycle Bin, {outcome.Changed} left alone, {outcome.Gone} already gone.");
         Notify(outcome.Removed > 0 ? "Undone" : "Nothing was undone", DescribeUndo(outcome), Forms.ToolTipIcon.Info);
@@ -169,19 +188,30 @@ public partial class App
 
     private void UpdateUndoItem()
     {
-        if (_undoItem == null)
-            return;
-        _undoItem.Enabled = _undo.Count > 0;
-        _undoItem.Text = _undo.Count > 1 ? $"Undo last conversion ({_undo.Count} files)" : "Undo last conversion";
+        if (_undoItem != null)
+        {
+            int count = _undo.Own.Count;
+            _undoItem.Enabled = count > 0;
+            _undoItem.Text = count > 1 ? $"Undo last conversion ({count} files)" : "Undo last conversion";
+        }
+        if (_undoWatchedItem != null)
+        {
+            int watched = _undo.Watched.Count;
+            _undoWatchedItem.Visible = watched > 0 && (AppPaths.IsPortable || _toastFallback);
+            _undoWatchedItem.Text = watched > 1
+                ? $"Undo last watched-folder conversion ({watched} files)"
+                : "Undo last watched-folder conversion";
+        }
     }
 
     /// <summary>A button on the "Done" notification (or the notification itself) was clicked.</summary>
     private void OnFinishedToastAction(string action, string path)
     {
-        if (action == FinishedToast.Undo)
+        if (action is FinishedToast.Undo or FinishedToast.UndoWatched)
         {
-            if (_undo.Contains(path))
-                UndoLast();
+            var record = _undo.Of(fromWatchedFolder: action == FinishedToast.UndoWatched);
+            if (record.Contains(path))
+                Undo(record);
             else
                 Notify("That can't be undone any more", "Only the most recent conversion can be undone, once.", Forms.ToolTipIcon.Info);
             return;

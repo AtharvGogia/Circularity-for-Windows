@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -16,13 +15,6 @@ namespace Circularity;
 /// </summary>
 public partial class App : Application
 {
-    // The gesture only arms when one of these apps is in the foreground (the app being dragged
-    // from). Games and CAD tools use left+right chords themselves, so they must never be affected.
-    private static readonly HashSet<string> AllowedProcesses = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "explorer", "msedge", "chrome", "firefox", "brave", "opera", "vivaldi", "olk", "outlook", "thunderbird",
-    };
-
     private const string TrayTitle = "Circularity";
 
     /// <summary>Passed by the uninstaller (see Circularity.iss) to unregister the notifications.</summary>
@@ -39,7 +31,9 @@ public partial class App : Application
     private Forms.NotifyIcon? _tray;
     private Forms.ToolStripMenuItem? _cancelItem;
     private Forms.ToolStripMenuItem? _undoItem;
-    private readonly UndoLastConversion _undo = new();
+    private Forms.ToolStripMenuItem? _undoWatchedItem;
+    private bool _toastFallback;
+    private readonly UndoRecords _undo = new();
     private FolderWatcher? _folderWatcher;
     private SettingsWindow? _settingsWindow;
     private UpdateWindow? _updateWindow;
@@ -53,6 +47,7 @@ public partial class App : Application
     private volatile bool _paused;
     private volatile bool _rightClickEnabled;
     private volatile bool _shiftEnabled;
+    private volatile GestureAppRules _gestureAppRules = new(GestureAppMode.OnlyListed, GestureApp.Defaults);
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -91,12 +86,11 @@ public partial class App : Application
         }
 
         Log.Write("---- Circularity starting ----");
+        if (AppPaths.IsPortable)
+            Log.Write($"Running in portable mode (data in {AppPaths.PortableDataFolder}).");
+        else if (AppPaths.FallbackReason != null)
+            Log.Write($"Portable mode requested ({AppPaths.MarkerFileName} found), but falling back to normal folders: {AppPaths.FallbackReason}");
 
-        // Draw with the CPU rather than the graphics card. That keeps the graphics driver's memory out
-        // of the process: about 20 MB instead of about 43 MB for as long as Circularity sits in the
-        // tray. The price is more CPU while the wheel is on screen (roughly 1.3 s instead of 0.7 s
-        // over a typical use), which is a second or two at a time; idle, both use none.
-        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         CrashGuard.Install(this,
             recovered: crash => Notify("Something went wrong",
                 $"{crash.Message}\nCircularity carried on. Click to report it.", Forms.ToolTipIcon.Error, onClick: () => ReportBug(crash)),
@@ -152,7 +146,10 @@ public partial class App : Application
         UpdateHotkey();
 
         // Clicks on the "Done" notification's buttons arrive on a background thread.
-        FinishedToast.Listen((action, path) => Dispatcher.BeginInvoke(() => OnFinishedToastAction(action, path)));
+        // Skipped in portable mode: the toolkit registers a COM/AUMID entry under HKCU that only
+        // the uninstaller cleans up, so portable copies use the tray's own balloon notifications.
+        if (!AppPaths.IsPortable)
+            FinishedToast.Listen((action, path) => Dispatcher.BeginInvoke(() => OnFinishedToastAction(action, path)));
 
         var crashed = CrashGuard.TakePending();
         if (launchFiles.Length > 0)
@@ -211,6 +208,7 @@ public partial class App : Application
         _settings = settings;
         _rightClickEnabled = settings.RightClickTrigger;
         _shiftEnabled = settings.ShiftTrigger;
+        _gestureAppRules = new GestureAppRules(settings.GestureAppMode, settings.GestureApps);
         _wheel?.ApplySettings(settings);
         Engine.OutputPaths.SaveTo = settings.OutputFolder;
         _folderWatcher?.Update(settings.WatchedFolders);

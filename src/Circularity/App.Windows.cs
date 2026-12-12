@@ -134,7 +134,7 @@ public partial class App
             return;
         }
 
-        _settingsWindow = Dialog(new SettingsWindow(_settings, _queue!.CanHandle, _ffmpeg));
+        _settingsWindow = Dialog(new SettingsWindow(_settings, _queue!.CanHandle, _ffmpeg, RecentlyIgnoredApps));
         _settingsWindow.SettingsChanged += settings =>
         {
             // Kept by the app, not shown in Settings, so the window's copy may be out of date.

@@ -122,7 +122,7 @@ internal partial class TutorialWindow : Window
         Tip("Just want the short version?", "Drag a file, tap right-click while still holding the left button, and let go on a format. That's it."));
 
     private FrameworkElement Dragging() => Page("Open the wheel by dragging",
-        Para("This is the main way to use Circularity, and it works from **File Explorer**, the **desktop**, and files dragged out of the main **browsers and mail apps** (Edge, Chrome, Firefox, Brave, Opera, Vivaldi, Outlook and Thunderbird)."),
+        Para("By default, the gesture works in **File Explorer**, on the **desktop**, and in Edge, Chrome, Firefox, Brave, Opera, Vivaldi, Outlook and Thunderbird. In **Settings → General → Apps**, you can add other apps or switch to **In every app except these**."),
         Steps(
             "Press the **left** mouse button on a file and start dragging it, as if you were moving it to another folder.",
             "While you're still holding the left button, **tap the right mouse button** once (press and let go).",
@@ -134,7 +134,7 @@ internal partial class TutorialWindow : Window
         Heading("Practice"),
         Para("Make a picture to practise on. It's saved in a folder of its own, and File Explorer opens with it selected, ready to drag."),
         PracticeButton(),
-        Tip("The wheel didn't appear?", "It only opens for drags from the apps above, not while something is running full screen (a game or video), and not when gestures are paused from the tray menu. Chapter 14 has more."));
+        Tip("The wheel didn't appear?", "Check **Recently ignored** under **Settings → General → Apps** to add the app you dragged from. The wheel stays out of the way while something is full screen or gestures are paused. Chapter 14 has more."));
 
     private FrameworkElement Dropping() => Page("Drop on a button",
         Para("Once the wheel is open, it works like any other place you can drop a file: move onto a button and let go."),
@@ -164,11 +164,19 @@ internal partial class TutorialWindow : Window
 
     private FrameworkElement WithoutDragging() => Page("Without dragging",
         Para("You don't have to drag. These open the same wheel at the cursor, in **click mode**:"),
-        Bullets(
-            "**Ctrl+Alt+C**: select files in File Explorer (any tab) or on the desktop, then press Ctrl+Alt+C.",
-            "**Right-click a file → Convert with Circularity.** On Windows 11 it's under **Show more options**.",
-            "**Right-click → Send to → Circularity**, which hands over every selected file at once.",
-            "**Opening Circularity again** with files (say, from a shortcut you drop files on) hands them to the copy that's already running. Opening it with no files shows Settings."),
+        Bullets(AppPaths.IsPortable
+            ? new[]
+            {
+                "**Ctrl+Alt+C**: select files in File Explorer (any tab) or on the desktop, then press Ctrl+Alt+C.",
+                "**Opening Circularity again** with files (say, from a shortcut you drop files on) hands them to the copy that's already running. Opening it with no files shows Settings.",
+            }
+            : new[]
+            {
+                "**Ctrl+Alt+C**: select files in File Explorer (any tab) or on the desktop, then press Ctrl+Alt+C.",
+                "**Right-click a file → Convert with Circularity.** On Windows 11 it's under **Show more options**.",
+                "**Right-click → Send to → Circularity**, which hands over every selected file at once.",
+                "**Opening Circularity again** with files (say, from a shortcut you drop files on) hands them to the copy that's already running. Opening it with no files shows Settings.",
+            }),
         Heading("Using the wheel in click mode"),
         Table(
             ("Mouse", "Move over a button and click it. Clicking the middle or anywhere outside cancels."),
@@ -270,10 +278,14 @@ internal partial class TutorialWindow : Window
         Bullets(
             "Conversions run **in the background**, two at a time, so you can keep working.",
             "**Hover the tray icon** to see progress, for example **clip.mov → MP4 43% (+2 more)**.",
-            "You get **one notification per drop** when it's done. **Open** opens the new file in its usual app, and **Open folder** (or clicking the notification) shows it in File Explorer.",
+            AppPaths.IsPortable
+                ? "You get **one notification per drop** when it's done; clicking it shows the new file in File Explorer."
+                : "You get **one notification per drop** when it's done. **Open** opens the new file in its usual app, and **Open folder** (or clicking the notification) shows it in File Explorer.",
             "**Right-click the tray icon → Cancel conversions** stops everything. A cancelled or failed conversion never leaves a half-written file behind."),
         Heading("Undo"),
-        Para("Converted the wrong thing? Click **Undo** on the notification, or right-click the tray icon → **Undo last conversion**. That conversion's new files go to the **Recycle Bin**, so you can still get them back from there. Only the most recent conversion can be undone, once. A new file you've changed since (edited, say) is left alone, and your originals are never touched."),
+        Para(AppPaths.IsPortable
+            ? "Converted the wrong thing? Right-click the tray icon → **Undo last conversion** (or **Undo last watched-folder conversion** for a watched folder). Portable notifications are plain and don't have buttons. That conversion's new files go to the **Recycle Bin**, so you can still get them back from there. Only the most recent conversion can be undone, once. A new file you've changed since (edited, say) is left alone, and your originals are never touched."
+            : "Converted the wrong thing? Click **Undo** on the notification, or right-click the tray icon → **Undo last conversion**. That conversion's new files go to the **Recycle Bin**, so you can still get them back from there. Only the most recent conversion can be undone, once. A new file you've changed since (edited, say) is left alone, and your originals are never touched."),
         Heading("Where files go"),
         Para("Next to the original, or in a folder you choose in **Settings → Features** (if that folder isn't there, say on an unplugged drive, the file goes next to the original instead). The name says what happened:"),
         Table(
@@ -293,7 +305,9 @@ internal partial class TutorialWindow : Window
         Steps(
             "Open **Settings → Features → Watched folders** and click **Add a folder…**.",
             "Pick what to do: any **Convert to …** format, or one of your own resize or compress buttons.",
-            "From then on, new files in that folder are converted as they arrive. You get the usual notification, with **Undo**."),
+            AppPaths.IsPortable
+                ? "From then on, new files in that folder are converted as they arrive. You get a plain notification, and **Undo last watched-folder conversion** appears in the tray menu. These never take the place of your own last conversion, so **Undo last conversion** still undoes what you did."
+                : "From then on, new files in that folder are converted as they arrive. You get the usual notification, with **Undo**. These never take the place of your own last conversion, so the tray's **Undo last conversion** still undoes what you did."),
         Heading("Ideas"),
         Bullets(
             "**Screenshots → Convert to JPG**, so screenshots are small enough to send.",
@@ -313,7 +327,9 @@ internal partial class TutorialWindow : Window
         Para("**Double-click** it to open Settings. **Right-click** it for:"),
         Table(
             ("Settings…", "Everything below."),
-            ("Check for updates…", "Shows what's new and installs the latest version in one click."),
+            ("Check for updates…", AppPaths.IsPortable
+                ? "Checks for a newer version and opens GitHub to download the new portable zip."
+                : "Shows what's new and installs the latest version in one click."),
             ("Help", "This tutorial, the welcome guide from the first start, and Report a bug."),
             ("Pause gestures", "Stops right-click, Shift and Ctrl+Alt+C from opening the wheel until you untick it, handy for a game or a drawing app."),
             ("Cancel conversions", "Stops everything that's running."),
@@ -323,9 +339,11 @@ internal partial class TutorialWindow : Window
         Heading("Settings"),
         Para("Changes apply straight away, and the wheel on the left is a live preview."),
         Table(
-            ("Wheel", "Theme (same as Windows, light or dark), size, background opacity and accent colour. The tray icon follows the colour."),
+            ("Wheel", "Theme (same as Windows, light or dark), wheel style (Classic, Facet or Halo), size, background opacity and accent colour. The tray icon follows the colour."),
             ("Buttons", "The order of the buttons for each kind of file, which ones are hidden, and whether the wheel adapts to how you use it."),
-            ("General", "Which gestures are on (right-click, Shift, Ctrl+Alt+C), notifications, and starting when you sign in to Windows."),
+            ("General", AppPaths.IsPortable
+                ? "Which gestures are on, which apps can use the drag gestures, and notifications."
+                : "Which gestures are on, which apps can use the drag gestures, notifications, and starting when you sign in to Windows."),
             ("Features", "Where converted files are saved, watched folders, copying results to the clipboard, checking for updates automatically, and the optional anonymous usage count."),
             ("Help", "This tutorial, the welcome guide, and Report a bug."),
             ("About", "What Circularity found on this PC, and Copy diagnostics for bug reports.")),
@@ -335,9 +353,11 @@ internal partial class TutorialWindow : Window
         Heading("The wheel doesn't appear"),
         Bullets(
             "Check that **Pause gestures** isn't ticked in the tray menu, and that right-click or Shift is on in **Settings → General**.",
-            "Drag from **File Explorer** or the desktop first. Other apps only work if they're Edge, Chrome, Firefox, Brave, Opera, Vivaldi, Outlook or Thunderbird.",
+            "Try dragging from **File Explorer** or the desktop. To turn the gesture on in another app, go to **Settings → General → Apps** and look under **Recently ignored** or choose **Add app…**.",
             "It stays out of the way while something is **full screen**.",
-            "Make sure Circularity is running: its icon should be in the tray. If not, start it from the Start menu."),
+            AppPaths.IsPortable
+                ? "Make sure Circularity is running: its icon should be in the tray. If not, start Circularity.exe from its folder."
+                : "Make sure Circularity is running: its icon should be in the tray. If not, start it from the Start menu."),
         Heading("The wheel appears but won't take the drop"),
         Para("Windows doesn't allow dropping from an app running **as administrator** onto a normal one. Drag from a normal File Explorer window instead, or use **Ctrl+Alt+C**."),
         Heading("A button is missing"),
@@ -351,7 +371,8 @@ internal partial class TutorialWindow : Window
             "iPhone videos filmed in **HDR** can come out with paler colours.",
             "**PDF → Word** isn't offered, because Word asks a question first that an invisible Word can't answer."),
         Heading("If Circularity runs into an error"),
-        Para("It keeps going where it can and shows a notification: **click it** to report what happened. If the error closes it, it **starts again by itself** and offers the report then. Crash reports are kept in **%LOCALAPPDATA%\\Circularity\\crashes**."),
+        Para("It keeps going where it can and shows a notification: **click it** to report what happened. If the error closes it, it **starts again by itself** and offers the report then. Crash reports are kept in " +
+            (AppPaths.IsPortable ? "**Data\\crashes** next to Circularity." : "**%LOCALAPPDATA%\\Circularity\\crashes**.")),
         Heading("Reporting a problem"),
         Para("Right-click the tray icon → **Help → Report a bug** (or use the button in **Settings → Help**). It opens a new bug report on GitHub and copies what Circularity found on this PC, with the end of its log, to the clipboard: press **Ctrl+V** in the report to paste it. It includes folder paths from your PC, so look it over before you send it."),
         Para("To copy the same details without opening a report, use **Copy diagnostics** in **Settings → About**."),
@@ -489,7 +510,7 @@ internal partial class TutorialWindow : Window
         var wheel = new WheelView();
         wheel.ApplySettings(small);
         var (_, actions) = Formats.ActionsFor(new[] { sample }, _canHandle, _settings);
-        wheel.SetActions(actions, sample, size);
+        wheel.SetActions(actions, sample, size, sample, 1);
 
         var ring = wheel.RingOrder;
         int next = 0;
@@ -538,7 +559,7 @@ internal partial class TutorialWindow : Window
         {
             var (label, actions) = Formats.ActionsFor(new[] { sample }, _canHandle, _settings);
             if (actions.Length > 0)
-                wheel.SetActions(actions, sample, size);
+                wheel.SetActions(actions, sample, size, sample, 1);
             else
                 wheel.SetActions(actions, label);
             wheel.SetHot(-1);

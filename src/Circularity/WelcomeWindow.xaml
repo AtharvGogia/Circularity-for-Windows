@@ -35,7 +35,7 @@
             <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" Text="3.  Move onto a format or tool in the wheel and let go." />
 
             <TextBlock FontWeight="SemiBold" Text="Without dragging" Margin="0,16,0,0" />
-            <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" Text="Select files and press Ctrl+Alt+C, or right-click them and choose Convert with Circularity." />
+            <TextBlock x:Name="WithoutDraggingText" TextWrapping="Wrap" Margin="0,4,0,0" Text="Select files and press Ctrl+Alt+C, or right-click them and choose Convert with Circularity." />
 
             <TextBlock Opacity="0.75" TextWrapping="Wrap" Margin="0,16,0,0"
                        Text="Converted files are saved next to the originals, which are never changed." />

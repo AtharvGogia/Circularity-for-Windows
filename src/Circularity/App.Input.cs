@@ -17,6 +17,10 @@ public partial class App
     private readonly List<string> _incomingFiles = new();
     private System.Windows.Threading.DispatcherTimer? _incomingTimer;
 
+    private const int RecentlyIgnoredLimit = 5;
+    private readonly List<string> _recentlyIgnored = new(RecentlyIgnoredLimit);
+    private long _nextIgnoredAppLog;
+
     /// <summary>Another launch handed over files (open the wheel) or nothing (show Settings).</summary>
     private void OnLaunchedAgain(string[] lines)
     {
@@ -108,15 +112,48 @@ public partial class App
             return false;
         }
 
-        string process = ForegroundProcessName();
-        if (!AllowedProcesses.Contains(process))
+        string? process = ForegroundProcessName();
+        if (!_gestureAppRules.Allows(process))
         {
-            Log.Write($"{trigger} ignored: foreground app '{process}' is not on the allowlist.");
+            if (!string.IsNullOrWhiteSpace(process))
+                RememberIgnoredApp(process);
+            // Both hooks run on the same thread. A repeated press should not fill the log.
+            long now = Environment.TickCount64;
+            if (now >= _nextIgnoredAppLog)
+            {
+                _nextIgnoredAppLog = now + 30_000;
+                Log.Write(process == null
+                    ? $"{trigger} ignored: couldn't identify the foreground app."
+                    : $"{trigger} ignored: the app rules exclude '{process}'.");
+            }
             return false;
         }
 
         Log.Write($"{trigger} while dragging from '{process}'.");
         return true;
+    }
+
+    /// <summary>Keep a short list, newest first, so Settings can offer apps the gesture missed.</summary>
+    private void RememberIgnoredApp(string processName)
+    {
+        lock (_recentlyIgnored)
+        {
+            int index = _recentlyIgnored.FindIndex(name => string.Equals(name, processName, StringComparison.OrdinalIgnoreCase));
+            if (index == 0)
+                return;
+            if (index > 0)
+                _recentlyIgnored.RemoveAt(index);
+            else if (_recentlyIgnored.Count == RecentlyIgnoredLimit)
+                _recentlyIgnored.RemoveAt(RecentlyIgnoredLimit - 1);
+            _recentlyIgnored.Insert(0, processName);
+        }
+    }
+
+    /// <summary>Give the UI a private copy so building controls never holds up the hook.</summary>
+    private string[] RecentlyIgnoredApps()
+    {
+        lock (_recentlyIgnored)
+            return _recentlyIgnored.ToArray();
     }
 
     /// <summary>
@@ -149,17 +186,21 @@ public partial class App
     /// <summary>The window Windows' drag and drop (OLE) holds the mouse with while it carries a drag.</summary>
     internal const string OleDragWindowClass = "CLIPBRDWNDCLASS";
 
-    private static string ForegroundProcessName()
+    /// <summary>The foreground process can exit or be inaccessible at any point during the lookup.</summary>
+    private static string? ForegroundProcessName()
     {
         try
         {
-            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out uint pid);
+            if (Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out uint pid) == 0 || pid == 0)
+                return null;
             using var process = Process.GetProcessById((int)pid);
-            return process.ProcessName;
+            string name = process.ProcessName;
+            return string.IsNullOrWhiteSpace(name) ? null : name;
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        catch (Exception)
         {
-            return "?";
+            // Even a failed Windows process query must let the input through to the foreground app.
+            return null;
         }
     }
 }

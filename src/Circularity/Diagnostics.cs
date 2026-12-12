@@ -26,7 +26,7 @@ internal static class Diagnostics
     {
         var items = new List<DiagnosticItem>
         {
-            new("Circularity", true, $"{AppVersion()} in {AppContext.BaseDirectory.TrimEnd('\\')}"),
+            new("Circularity", true, $"{AppVersion()}{(AppPaths.IsPortable ? " (Portable)" : "")} in {AppContext.BaseDirectory.TrimEnd('\\')}"),
             new("Windows", true, WindowsVersion()),
         };
 

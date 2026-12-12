@@ -32,7 +32,7 @@ namespace Circularity;
 /// collapsed (and so not hit-tested) until it opens, which is what lets a drag out of the disc
 /// dismiss the wheel as usual.
 /// </summary>
-internal sealed class WheelView : Canvas
+internal sealed partial class WheelView : Canvas
 {
     /// <summary>Space around the wheel for its drop shadow.</summary>
     public const double ShadowMargin = 20;
@@ -80,22 +80,22 @@ internal sealed class WheelView : Canvas
     private readonly Image _discShadow = new() { IsHitTestVisible = false };
     private readonly Image _arcShadow = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
 
-    // The arc's shadow is the slowest part of laying the wheel out, and the arc is hidden until "More"
-    // opens, so it's only drawn then (see ArcShadowSource), and kept for each arc shape until the
-    // settings change.
+    // Most arc shadows are drawn on first use and reused until the settings change. The window can
+    // also prepare a common shape at startup, while it is still hidden.
     private Geometry? _arcShadowShape;
     private string _arcShadowKey = "";
-    private readonly Dictionary<string, BitmapSource> _arcShadows = new();
+    private readonly Dictionary<string, ShadowBitmap> _arcShadows = new();
     private readonly Canvas _backdrop = new();
     private readonly Ellipse _disc;
     private readonly Path _arc;
     private readonly Path _arcOutline = new() { StrokeThickness = 1, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private readonly Canvas _layer = new() { IsHitTestVisible = false };
     private readonly Canvas _arcLayer = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private readonly UIElement[] _arcElements;
     private readonly List<WheelButton> _buttons = new();
     private Settings _settings = new();
     private WheelAction[] _actions = Array.Empty<WheelAction>();
-    private string _centerLabel = "";
+    private string _centerLabel;
     private Ellipse? _centerDisc;
     private SolidColorBrush? _centerFill;
     private TextBlock? _centerText, _centerDetailText;
@@ -114,7 +114,10 @@ internal sealed class WheelView : Canvas
     private int _hot = -1;
 
     /// <summary>The animated parts of one button: its glow, its label colour, and where it points.</summary>
-    private sealed record WheelButton(int Target, Canvas Group, Path Body, Path Glow, SolidColorBrush Text, double MidAngle, Point Center);
+    private sealed record WheelButton(int Target, Canvas Group, Path Body, Path Glow, SolidColorBrush Text, double MidAngle, Point Center, Geometry? FocusGeometry = null, bool InArc = false);
+
+    /// <summary>A shadow bitmap and where its cropped bounds sit in the original wheel surface.</summary>
+    private readonly record struct ShadowBitmap(BitmapSource Source, int Left, int Top);
 
     /// <summary>Colours for one theme. Disc colours get their alpha from the opacity setting.</summary>
     private sealed record Palette(
@@ -141,8 +144,14 @@ internal sealed class WheelView : Canvas
 
     private Palette _palette = Dark;
 
-    public WheelView()
+    private string? _filePath;
+    private int _fileCount;
+    private bool _keyboardFocus;
+    private BitmapSource? _thumbnail;
+
+    public WheelView(string centerLabel = "")
     {
+        _centerLabel = centerLabel;
         RenderTransformOrigin = new Point(0.5, 0.5);
         RenderTransform = new ScaleTransform(1, 1);
 
@@ -150,6 +159,7 @@ internal sealed class WheelView : Canvas
         // The arc's backdrop doubles as its hit-test area, so it reaches back under the disc's edge
         // with no gap: moving out of "More" into the arc never leaves the wheel.
         _arc = new Path { Visibility = Visibility.Collapsed };
+        _arcElements = new UIElement[] { _arcShadow, _arc, _arcOutline, _arcLayer };
 
         _backdrop.Children.Add(_arc);
         _backdrop.Children.Add(_arcOutline);
@@ -172,8 +182,24 @@ internal sealed class WheelView : Canvas
 
     public IReadOnlyList<WheelAction> Actions => _actions;
 
+    /// <summary>Lets the wheel window pace transitions while embedded previews use their normal WPF clock.</summary>
+    internal event Action<TimeSpan>? AnimationStarted;
+
     /// <summary>The highlighted button, <see cref="CenterIndex"/>, <see cref="MoreIndex"/>, or -1.</summary>
     public int HotIndex => _hot;
+
+    /// <summary>Whether the current highlight came from keyboard navigation (shows Halo's focus ring).</summary>
+    internal bool KeyboardFocus
+    {
+        get => _keyboardFocus;
+        set
+        {
+            if (value == _keyboardFocus)
+                return;
+            _keyboardFocus = value;
+            UpdateHaloFocusRing();
+        }
+    }
 
     /// <summary>Whether the "More" arc is open.</summary>
     public bool IsExpanded => _expanded;
@@ -213,7 +239,7 @@ internal sealed class WheelView : Canvas
     private double ArcDirection => _arcAbove ? -1 : 1;
 
     private double Radius => _settings.WheelSize / 2.0;
-    private double CenterRadius => _settings.WheelSize * 0.17;
+    private double CenterRadius => _style == WheelStyle.Halo ? HaloCenterRingRadius : _settings.WheelSize * 0.17;
 
     /// <summary>How far buttons sit inside the edge of whatever they're on, disc or arc.</summary>
     private double Inset => _settings.WheelSize * 0.022;
@@ -236,79 +262,128 @@ internal sealed class WheelView : Canvas
     public void ApplySettings(Settings settings)
     {
         _settings = settings.Clone();
-        _palette = Theme.IsDark(_settings.Theme) ? Dark : Light;
+        _style = _settings.WheelStyle;
+        _motion = _style switch
+        {
+            WheelStyle.Facet => FacetMotion,
+            WheelStyle.Halo => HaloMotion,
+            _ => null,
+        };
+        _design = null;
+        bool dark = Theme.IsDark(_settings.Theme);
+        _palette = dark ? Dark : Light;
+        if (_style == WheelStyle.Facet)
+            ApplyFacet(dark);
+        else if (_style == WheelStyle.Halo)
+            ApplyHalo(dark);
         Width = Height = _backdrop.Width = _backdrop.Height = _layer.Width = _layer.Height = _arcLayer.Width = _arcLayer.Height = Extent;
 
         // Same elements, new size and colour: see the class comment.
-        byte alpha = (byte)Math.Round(_settings.Opacity * 255);
         _disc.Width = _disc.Height = Radius * 2;
-        _disc.Fill = new RadialGradientBrush(WithAlpha(_palette.DiscCenter, alpha), WithAlpha(_palette.DiscEdge, alpha))
-        {
-            GradientOrigin = new Point(0.5, 0.35),
-        };
-        _disc.Stroke = new SolidColorBrush(_palette.DiscStroke);
         SetLeft(_disc, Mid - Radius);
         SetTop(_disc, Mid - Radius);
-        _discShadow.Width = _discShadow.Height = _arcShadow.Width = _arcShadow.Height = Extent;
-        _discShadow.Source = Shadow(new EllipseGeometry(new Point(Mid, Mid), Radius, Radius));
         _arcShadows.Clear();
 
-        // The very same gradient, laid out around the wheel's centre, so the arc is the disc's surface
-        // carried on past its edge: same colour, same transparency.
-        _arc.Fill = new RadialGradientBrush(WithAlpha(_palette.DiscCenter, alpha), WithAlpha(_palette.DiscEdge, alpha))
+        if (_style == WheelStyle.Halo)
         {
-            MappingMode = BrushMappingMode.Absolute,
-            Center = new Point(Mid, Mid),
-            GradientOrigin = new Point(Mid, Mid - 0.3 * Radius),
-            RadiusX = Radius,
-            RadiusY = Radius,
-        };
-        _arcOutline.Stroke = new SolidColorBrush(_palette.DiscStroke);
+            ApplyHaloBackdrop();
+        }
+        else
+        {
+            byte alpha = (byte)Math.Round(_settings.Opacity * 255);
+            _disc.StrokeThickness = 1;
+            _disc.Fill = new RadialGradientBrush(WithAlpha(_palette.DiscCenter, alpha), WithAlpha(_palette.DiscEdge, alpha))
+            {
+                GradientOrigin = new Point(0.5, 0.35),
+            };
+            _disc.Stroke = new SolidColorBrush(_palette.DiscStroke);
+            PlaceShadow(_discShadow, Shadow(new EllipseGeometry(new Point(Mid, Mid), Radius, Radius)));
+
+            // The very same gradient, laid out around the wheel's centre, so the arc is the disc's surface
+            // carried on past its edge: same colour, same transparency.
+            _arc.Fill = new RadialGradientBrush(WithAlpha(_palette.DiscCenter, alpha), WithAlpha(_palette.DiscEdge, alpha))
+            {
+                MappingMode = BrushMappingMode.Absolute,
+                Center = new Point(Mid, Mid),
+                GradientOrigin = new Point(Mid, Mid - 0.3 * Radius),
+                RadiusX = Radius,
+                RadiusY = Radius,
+            };
+            _arcOutline.StrokeThickness = 1;
+            _arcOutline.Stroke = new SolidColorBrush(_palette.DiscStroke);
+        }
 
         // The arc and its buttons grow outward from the wheel's centre, not their own.
-        foreach (var element in ArcElements)
+        foreach (var element in _arcElements)
             element.RenderTransform = new ScaleTransform(1, 1, Mid, Mid);
 
         Rebuild();
     }
 
-    private UIElement[] ArcElements => new UIElement[] { _arcShadow, _arc, _arcOutline, _arcLayer };
-
     /// <summary>
-    /// The soft shadow under a shape, drawn once into a picture. A live blur effect would be redrawn
-    /// on every frame of every animation, which (with the wheel drawn by the CPU, see App) costs more
-    /// than everything else on the wheel put together. The shadow's strength follows the surface's
-    /// transparency, as a real shadow through tinted glass would.
+    /// Renders just the shape and the blur around it, so the first More hover doesn't blur a window's
+    /// worth of transparent pixels. The coordinates stay on the same 96 DPI grid as the wheel.
     /// </summary>
-    private BitmapSource Shadow(Geometry shape)
+    private ShadowBitmap Shadow(Geometry shape)
     {
         int size = (int)Math.Ceiling(Extent);
+        var bounds = shape.Bounds;
+        bounds.Offset(0, ShadowDepth);
+        bounds.Inflate(ShadowBlur + 2, ShadowBlur + 2);
+        int left = Math.Max(0, (int)Math.Floor(bounds.Left));
+        int top = Math.Max(0, (int)Math.Floor(bounds.Top));
+        int width = Math.Min(size, (int)Math.Ceiling(bounds.Right)) - left;
+        int height = Math.Min(size, (int)Math.Ceiling(bounds.Bottom)) - top;
         double strength = _settings.Opacity * _palette.ShadowOpacity;
         var path = new Path
         {
-            Data = new GeometryGroup { Children = { shape }, Transform = new TranslateTransform(0, ShadowDepth) },
+            Data = new GeometryGroup { Children = { shape }, Transform = new TranslateTransform(-left, ShadowDepth - top) },
             Fill = new SolidColorBrush(Color.FromArgb((byte)Math.Round(strength * 255), 0, 0, 0)),
             Effect = new BlurEffect { Radius = ShadowBlur, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Quality },
         };
-        path.Measure(new Size(size, size));
-        path.Arrange(new Rect(0, 0, size, size));
-        var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+        path.Measure(new Size(width, height));
+        path.Arrange(new Rect(0, 0, width, height));
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(path);
         bitmap.Freeze();
-        return bitmap;
+        return new ShadowBitmap(bitmap, left, top);
+    }
+
+    /// <summary>Keeps the full-size image's pixel scale and the arc's common centre of rotation.</summary>
+    private void PlaceShadow(Image image, ShadowBitmap shadow)
+    {
+        double scale = Extent / Math.Ceiling(Extent);
+        double left = shadow.Left * scale, top = shadow.Top * scale;
+        image.Source = shadow.Source;
+        image.Width = shadow.Source.PixelWidth * scale;
+        image.Height = shadow.Source.PixelHeight * scale;
+        SetLeft(image, left);
+        SetTop(image, top);
+        if (image.RenderTransform is ScaleTransform transform)
+        {
+            transform.CenterX = Mid - left;
+            transform.CenterY = Mid - top;
+        }
     }
 
     /// <param name="centerLabel">What the centre says: a file's name, or a message when there's no file to describe.</param>
     /// <param name="centerDetail">A second, smaller line under a file's name, such as its size; null for a message.</param>
-    public void SetActions(WheelAction[] actions, string centerLabel, string? centerDetail = null)
+    /// <param name="filePath">Representative file path (for Halo's fallback icon/extension); optional.</param>
+    /// <param name="fileCount">How many files the wheel is open for; 0 when unknown.</param>
+    public void SetActions(WheelAction[] actions, string centerLabel, string? centerDetail = null, string? filePath = null, int fileCount = 0)
     {
-        if (actions.SequenceEqual(_actions) && centerLabel == _centerLabel && centerDetail == _centerDetail)
+        if (actions.SequenceEqual(_actions) && centerLabel == _centerLabel && centerDetail == _centerDetail &&
+            string.Equals(filePath, _filePath, StringComparison.OrdinalIgnoreCase) && fileCount == _fileCount)
             return;
         if (!actions.SequenceEqual(_actions))
             _hot = -1;
+        if (!string.Equals(filePath, _filePath, StringComparison.OrdinalIgnoreCase))
+            _thumbnail = null;
         _actions = actions;
         _centerLabel = centerLabel;
         _centerDetail = centerDetail;
+        _filePath = filePath;
+        _fileCount = fileCount;
         Rebuild();
     }
 
@@ -387,10 +462,14 @@ internal sealed class WheelView : Canvas
     private void Focus(int target)
     {
         if (target == _hot)
+        {
+            UpdateHaloFocusRing();
             return;
+        }
         Highlight(_hot, false);
         _hot = target;
         Highlight(_hot, true);
+        UpdateHaloSharedState();
     }
 
     /// <summary>Opens the arc of buttons that don't fit on the ring, the way the wheel itself appears.</summary>
@@ -399,18 +478,26 @@ internal sealed class WheelView : Canvas
         if (_expanded || _arcTargets.Length == 0)
             return;
         _expanded = true;
-        _arcShadow.Source = ArcShadowSource();
+        PrepareArcShadow();
         HighlightMore(true);
-        var fadeEase = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-        var growEase = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 };
-        foreach (var element in ArcElements)
+        var fade = new DoubleAnimation(0, 1, _motion?.ArcFade ?? IntroFade) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
+        var grow = Growing(_motion?.ArcScale ?? 0.9, _motion?.ArcGrow ?? IntroGrow);
+        AnimateArc(fade, grow);
+    }
+
+    /// <summary>The arc layers keep their own opacity, but all use the same two clocks in a transition.</summary>
+    private void AnimateArc(DoubleAnimation fade, DoubleAnimation size)
+    {
+        AnimationClock fadeClock = fade.CreateClock(), sizeClock = size.CreateClock();
+        foreach (var element in _arcElements)
         {
             element.Visibility = Visibility.Visible;
-            element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, IntroFade) { EasingFunction = fadeEase });
+            element.ApplyAnimationClock(OpacityProperty, fadeClock);
             var scale = (ScaleTransform)element.RenderTransform;
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.9, 1, IntroGrow) { EasingFunction = growEase });
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.9, 1, IntroGrow) { EasingFunction = growEase });
+            scale.ApplyAnimationClock(ScaleTransform.ScaleXProperty, sizeClock);
+            scale.ApplyAnimationClock(ScaleTransform.ScaleYProperty, sizeClock);
         }
+        AnimationStarted?.Invoke(size.Duration.TimeSpan);
     }
 
     /// <summary>Closes the arc the way the wheel itself goes away: a quick fade and shrink.</summary>
@@ -421,35 +508,24 @@ internal sealed class WheelView : Canvas
         _expanded = false;
         HighlightMore(false);
         var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
-        foreach (var element in ArcElements)
+        var duration = _motion?.Exit ?? Outro;
+        var fade = new DoubleAnimation(0, duration) { EasingFunction = ease };
+        fade.Completed += (_, _) =>
         {
-            var fade = new DoubleAnimation(0, Outro) { EasingFunction = ease };
-            if (element == _arcLayer)
-            {
-                fade.Completed += (_, _) =>
-                {
-                    // A reopen during the fade cancels the hide.
-                    if (_expanded)
-                        return;
-                    foreach (var e in ArcElements)
-                        e.Visibility = Visibility.Collapsed;
-                };
-            }
-            element.BeginAnimation(OpacityProperty, fade);
-            var scale = (ScaleTransform)element.RenderTransform;
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.94, Outro) { EasingFunction = ease });
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.94, Outro) { EasingFunction = ease });
-        }
+            // A reopen during the fade cancels the hide.
+            if (_expanded)
+                return;
+            foreach (var element in _arcElements)
+                element.Visibility = Visibility.Collapsed;
+        };
+        AnimateArc(fade, new DoubleAnimation(_motion?.ArcScale ?? 0.94, duration) { EasingFunction = ease });
     }
 
     /// <summary>Fade in and grow with a slight overshoot when the wheel appears.</summary>
     public void PlayIntro()
     {
-        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, IntroFade) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
-        var grow = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 };
-        var scale = (ScaleTransform)RenderTransform;
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.82, 1, IntroGrow) { EasingFunction = grow });
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.82, 1, IntroGrow) { EasingFunction = grow });
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, _motion?.IntroFade ?? IntroFade) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+        AnimateWheelSize(Growing(_motion?.IntroScale ?? 0.82, _motion?.IntroGrow ?? IntroGrow));
     }
 
     /// <summary>A brief flash on a button, as feedback for a click that doesn't actually do anything (previews).</summary>
@@ -465,12 +541,21 @@ internal sealed class WheelView : Canvas
     public void PlayOutro(Action done)
     {
         var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
-        var fade = new DoubleAnimation(0, Outro) { EasingFunction = ease };
+        var duration = _motion?.Exit ?? Outro;
+        var fade = new DoubleAnimation(0, duration) { EasingFunction = ease };
         fade.Completed += (_, _) => done();
         BeginAnimation(OpacityProperty, fade);
+        AnimateWheelSize(new DoubleAnimation(_motion?.ExitScale ?? 0.92, duration) { EasingFunction = ease });
+    }
+
+    /// <summary>Uses one timing clock so the two axes always scale together.</summary>
+    private void AnimateWheelSize(DoubleAnimation size)
+    {
+        AnimationClock clock = size.CreateClock();
         var scale = (ScaleTransform)RenderTransform;
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.92, Outro) { EasingFunction = ease });
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.92, Outro) { EasingFunction = ease });
+        scale.ApplyAnimationClock(ScaleTransform.ScaleXProperty, clock);
+        scale.ApplyAnimationClock(ScaleTransform.ScaleYProperty, clock);
+        AnimationStarted?.Invoke(size.Duration.TimeSpan);
     }
 
     private WheelButton? ButtonFor(int target) => _buttons.FirstOrDefault(b => b.Target == target);
@@ -489,19 +574,28 @@ internal sealed class WheelView : Canvas
     /// </summary>
     private void Highlight(int target, bool on)
     {
+        if (_style == WheelStyle.Halo)
+        {
+            HighlightHalo(target, on);
+            return;
+        }
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var duration = on ? HoverIn : HoverOut;
+        var duration = HoverDuration(on);
+        var detailVisibility = on
+            ? (_design == null ? Visibility.Hidden : Visibility.Collapsed)
+            : Visibility.Visible;
 
         if (target == CenterIndex && _centerFill != null)
         {
             _centerFill.BeginAnimation(SolidColorBrush.ColorProperty,
-                new ColorAnimation(on ? CancelHot : _palette.CenterFill, duration) { EasingFunction = ease });
+                new ColorAnimation(on ? _design?.Cancel ?? CancelHot : _palette.CenterFill, duration) { EasingFunction = ease });
             // Say what letting go (or clicking) here does, rather than what the files are.
-            // Hidden rather than collapsed, so the icon above doesn't move.
+            // Keep the centre content anchored where it was laid out.
             if (_centerText != null)
                 _centerText.Text = on ? "Cancel" : _centerFittedLabel;
             if (_centerDetailText != null && _centerDetail != null)
-                _centerDetailText.Visibility = on ? Visibility.Hidden : Visibility.Visible;
+                _centerDetailText.Visibility = detailVisibility;
+            AnimationStarted?.Invoke(duration.TimeSpan);
             return;
         }
         if (target == MoreIndex || ButtonFor(target) is not { } button)
@@ -511,20 +605,29 @@ internal sealed class WheelView : Canvas
         // long name may be shortened on the button.
         if (_centerText != null && target >= 0 && target < _actions.Length)
         {
-            _centerText.Text = on ? Describe(_actions[target]) : _centerFittedLabel;
+            var action = _actions[target];
+            _centerText.Text = on
+                ? (_design != null && action.Kind == WheelActionKind.Convert ? $"Convert to\n{action.Label}" : Describe(action))
+                : _centerFittedLabel;
             if (_centerDetailText != null && _centerDetail != null)
-                _centerDetailText.Visibility = on ? Visibility.Hidden : Visibility.Visible;
+                _centerDetailText.Visibility = detailVisibility;
         }
 
         button.Glow.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, duration) { EasingFunction = ease });
-        button.Text.BeginAnimation(SolidColorBrush.ColorProperty,
-            new ColorAnimation(on ? ContrastText(_settings.Accent) : _palette.Text, duration) { EasingFunction = ease });
+        if (_design == null)
+            button.Text.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(on ? ContrastText(_settings.Accent) : _palette.Text, duration) { EasingFunction = ease });
 
-        double push = on ? _settings.WheelSize * 0.016 : 0;
-        double rad = button.MidAngle * Math.PI / 180;
-        var shift = (TranslateTransform)button.Group.RenderTransform;
-        shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(push * Math.Sin(rad), duration) { EasingFunction = ease });
-        shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-push * Math.Cos(rad), duration) { EasingFunction = ease });
+        double pushFraction = _motion?.Push ?? 0.016;
+        if (pushFraction > 0)
+        {
+            double push = on ? _settings.WheelSize * pushFraction : 0;
+            double rad = button.MidAngle * Math.PI / 180;
+            var shift = (TranslateTransform)button.Group.RenderTransform;
+            shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(push * Math.Sin(rad), duration) { EasingFunction = ease });
+            shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-push * Math.Cos(rad), duration) { EasingFunction = ease });
+        }
+        AnimationStarted?.Invoke(duration.TimeSpan);
     }
 
     /// <summary>What a button does, in a few words, for the centre while it's lit.</summary>
@@ -548,9 +651,14 @@ internal sealed class WheelView : Canvas
         // The tab is translucent, so the resting tile fades out under it rather than showing through
         // as a band of a different shade.
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var duration = on ? HoverIn : HoverOut;
+        var duration = HoverDuration(on);
         more.Glow.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, duration) { EasingFunction = ease });
-        more.Body.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0 : _palette.Segment.A / 255.0, duration) { EasingFunction = ease });
+        if (_style == WheelStyle.Halo)
+            more.Text.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(on ? Colors.White : _halo!.Ink, duration) { EasingFunction = ease });
+        else if (_design == null)
+            more.Body.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0 : _palette.Segment.A / 255.0, duration) { EasingFunction = ease });
+        AnimationStarted?.Invoke(duration.TimeSpan);
     }
 
     /// <summary>
@@ -571,7 +679,7 @@ internal sealed class WheelView : Canvas
         int hot = _hot;
         _hot = -1;
         _expanded = false;
-        foreach (var element in ArcElements)
+        foreach (var element in _arcElements)
         {
             element.BeginAnimation(OpacityProperty, null);
             element.Visibility = Visibility.Collapsed;
@@ -579,16 +687,20 @@ internal sealed class WheelView : Canvas
         _layer.Children.Clear();
         _arcLayer.Children.Clear();
         _buttons.Clear();
+        ClearHaloVisuals();
 
         double outer = Radius - Inset;
         double inner = CenterRadius + Inset;
         double corner = Math.Min(_settings.WheelSize * 0.03, (outer - inner) * 0.18);
-        _ringMid = (inner + outer) / 2;
+        _ringMid = _style == WheelStyle.Halo ? HaloTargetRadius : (inner + outer) / 2;
 
         Arrange();
 
+        if (_style == WheelStyle.Halo)
+            BuildHaloChrome();
+
         int ringCount = _ringTargets.Length;
-        if (ringCount == 0)
+        if (ringCount == 0 && _style != WheelStyle.Halo)
         {
             // Empty track until the files are known.
             _layer.Children.Add(new Path { Data = Ring(inner, outer), Fill = new SolidColorBrush(_palette.Track) });
@@ -603,20 +715,26 @@ internal sealed class WheelView : Canvas
         // the button's whole width bar the gaps and a little padding.
         double ringLabelWidth = ringCount == 1 ? double.PositiveInfinity : arcLength - Gap - corner;
         double ringLabelSize = FitLabels(_ringTargets.Select(t => t == MoreIndex ? "More" : _actions[t].Label), labelSize, ringLabelWidth);
+        bool wedges = _style is WheelStyle.Classic or WheelStyle.Facet;
         for (int slot = 0; slot < ringCount; slot++)
         {
             int target = _ringTargets[slot];
             bool more = target == MoreIndex;
             var action = more ? new WheelAction(WheelActionKind.More, "More", Glyphs.More) : _actions[target];
             double mid = slot * step;
-            var shape = ringCount == 1
+            if (_style == WheelStyle.Halo)
+            {
+                AddHaloButton(_layer, target, action, mid, _ringMid, ringLabelWidth, inArc: false);
+                continue;
+            }
+            var shape = !wedges ? Geometry.Empty : ringCount == 1
                 ? Ring(inner + corner, outer - corner)
                 : Segment(mid - step / 2, mid + step / 2, inner, outer, Gap, corner);
-            var glow = ringCount == 1
+            var glow = _design != null ? Geometry.Empty : ringCount == 1
                 ? Ring(inner, Radius)
                 : Band(mid - step / 2, mid + step / 2, inner, Radius, Gap / 2, corner, 0);
             AddButton(_layer, target, action, shape, corner, glow, more ? _palette.MoreOpen : _settings.Accent,
-                mid, _ringMid, glyphSize, ringLabelSize, ringLabelWidth);
+                mid, _ringMid, glyphSize, ringLabelSize, ringLabelWidth, inArc: false);
         }
 
         // The arc's own buttons are shorter than the ring's, so their icons are a little smaller,
@@ -681,6 +799,7 @@ internal sealed class WheelView : Canvas
         _arcSpan = 0;
         int first = 0;
         double buttonWidth = 0;
+        bool wedges = _style is WheelStyle.Classic or WheelStyle.Facet;
         for (int row = 0; row < _arcRows; row++)
         {
             int n = _rowCount[row];
@@ -707,13 +826,18 @@ internal sealed class WheelView : Canvas
                 // its clockwise end above it.
                 double mid = ArcCenter + ArcDirection * ((i + 0.5) * step - span / 2);
                 double from = mid - step / 2;
-                var shape = Segment(from, from + step, inner, outer, Gap, corner);
+                int target = _arcTargets[first + i];
+                if (_style == WheelStyle.Halo)
+                {
+                    AddHaloButton(_arcLayer, target, _actions[target], mid, labelRadius, labelWidth, inArc: true);
+                    continue;
+                }
+                var shape = wedges ? Segment(from, from + step, inner, outer, Gap, corner) : Geometry.Empty;
                 // Square outer corners like the ring's, the end buttons included, which pop out past the
                 // arc's rounded ends a little when lit, the way ring buttons pop out past the disc's edge.
-                var glow = Band(from, from + step, inner, glowOuter, Gap / 2, corner, 0);
-                int target = _arcTargets[first + i];
+                var glow = _design == null ? Band(from, from + step, inner, glowOuter, Gap / 2, corner, 0) : Geometry.Empty;
                 AddButton(_arcLayer, target, _actions[target], shape, corner, glow, _settings.Accent,
-                    mid, labelRadius, glyphSize, rowLabelSize, labelWidth);
+                    mid, labelRadius, glyphSize, rowLabelSize, labelWidth, inArc: true);
             }
             first += n;
         }
@@ -722,6 +846,35 @@ internal sealed class WheelView : Canvas
         // The end buttons' sides sit half a gap inside the arc's span, so the backdrop's ends sit the
         // margin beyond those. Its inner edge tucks just under the disc's, leaving no seam to cross.
         double side = Gap / 2 - Inset;
+        if (_style == WheelStyle.Halo)
+        {
+            if (_arcRows == 1)
+            {
+                _arc.Data = Frozen(Band(arcFrom, to, Radius - 1, ArcRim, side, 0, 0));
+                SetArcShadow(Frozen(Band(arcFrom, to, Radius, ArcRim, side, 0, 0)));
+                _arcOutline.Data = Frozen(Band(arcFrom, to, Radius, ArcRim, side, 0, 0, closed: false));
+                return;
+            }
+            double haloEdge = FirstArcEdge;
+            double haloFromA = ArcCenter - _rowSpan[0] / 2, haloToA = ArcCenter + _rowSpan[0] / 2;
+            double haloFromB = ArcCenter - _rowSpan[1] / 2, haloToB = ArcCenter + _rowSpan[1] / 2;
+            var haloSecond = Band(haloFromB, haloToB, haloEdge, ArcRim, side, 0, 0);
+            _arc.Data = Frozen(new GeometryGroup
+            {
+                FillRule = FillRule.Nonzero,
+                Children = { Band(haloFromA, haloToA, Radius - 1, haloEdge, side, 0, 0), Band(haloFromB, haloToB, haloEdge - 1, ArcRim, side, 0, 0) },
+            });
+            SetArcShadow(Frozen(new GeometryGroup
+            {
+                FillRule = FillRule.Nonzero,
+                Children = { Band(haloFromA, haloToA, Radius, haloEdge, side, 0, 0), haloSecond },
+            }));
+            _arcOutline.Data = Frozen(new GeometryGroup
+            {
+                Children = { Band(haloFromA, haloToA, Radius, haloEdge, side, 0, 0, closed: false), haloSecond },
+            });
+            return;
+        }
         double outerCorner = Math.Min(corner + Inset, (ArcRim - Radius) / 2);
         if (_arcRows == 1)
         {
@@ -756,23 +909,24 @@ internal sealed class WheelView : Canvas
     private void SetArcShadow(Geometry shape)
     {
         // Everything else the shape depends on comes from the settings, which clear the cache.
-        _arcShadowKey = string.Join("|", _arcRows, _arcSpan, _rowSpan[0], _rowSpan[1], ArcCenter);
+        _arcShadowKey = string.Join("|", _style, _arcRows, _arcSpan, _rowSpan[0], _rowSpan[1], ArcCenter);
         _arcShadowShape = shape;
-        _arcShadow.Source = _arcShadows.GetValueOrDefault(_arcShadowKey);
     }
 
-    private BitmapSource? ArcShadowSource()
+    /// <summary>Caches the current arc's shadow so opening it can start with the picture ready.</summary>
+    internal void PrepareArcShadow()
     {
         if (_arcShadowShape == null)
-            return null;
+            return;
         if (!_arcShadows.TryGetValue(_arcShadowKey, out var shadow))
         {
-            // A few shapes at most (each kind of file, above or below), but each is a full-size picture.
+            // Keep a few common arc shapes for later drags (each kind of file, above or below).
             if (_arcShadows.Count >= 6)
                 _arcShadows.Clear();
-            _arcShadows[_arcShadowKey] = shadow = Shadow(_arcShadowShape);
+            _arcShadows[_arcShadowKey] = shadow = _style == WheelStyle.Halo ? HaloShadow(_arcShadowShape) : Shadow(_arcShadowShape);
         }
-        return shadow;
+        if (_arcShadow.Source != shadow.Source)
+            PlaceShadow(_arcShadow, shadow);
     }
 
     /// <summary>
@@ -790,6 +944,11 @@ internal sealed class WheelView : Canvas
 
     private void BuildCenter()
     {
+        if (_style == WheelStyle.Halo)
+        {
+            BuildHaloCenter();
+            return;
+        }
         _centerFill = new SolidColorBrush(_palette.CenterFill);
         _centerDisc = new Ellipse
         {
@@ -822,16 +981,24 @@ internal sealed class WheelView : Canvas
         else
         {
             // A file's name on one line, shortened in the middle so its extension stays visible.
-            _centerText.FontSize = 10;
+            _centerText.FontSize = _design == null ? 10 : 10.5;
             _centerText.FontWeight = FontWeights.SemiBold;
             _centerText.Text = FitMiddle(_centerLabel, _centerText, width);
+        }
+        if (_design != null)
+        {
+            // The extension fits on the resting line. An action can use the detail line as well.
+            _centerText.TextWrapping = TextWrapping.Wrap;
+            _centerText.LineHeight = 12;
+            _centerText.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            _centerText.MaxHeight = 27;
         }
         _centerDetailText = new TextBlock
         {
             Text = _centerDetail ?? "",
             FontSize = 9.5,
-            Foreground = new SolidColorBrush(_palette.CenterLabel),
-            Opacity = 0.8,
+            Foreground = new SolidColorBrush(_design?.DetailText ?? _palette.CenterLabel),
+            Opacity = _design == null ? 0.8 : 1,
             TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
             Visibility = _centerDetail == null ? Visibility.Collapsed : Visibility.Visible,
@@ -900,25 +1067,25 @@ internal sealed class WheelView : Canvas
     /// <param name="labelWidth">Widest the label may be before it's shortened with "…" (the centre has it in full).</param>
     private void AddButton(Canvas host, int target, WheelAction action, Geometry shape, double corner,
                            Geometry glowShape, Color glowColor, double midAngle, double labelRadius,
-                           double glyphSize, double labelSize, double labelWidth)
+                           double glyphSize, double labelSize, double labelWidth, bool inArc)
     {
-        var body = new Path { Data = shape, StrokeThickness = corner * 2, StrokeLineJoin = PenLineJoin.Round };
-        // Tools are tinted with the accent so they read as a different kind of button.
-        Paint(body, action.IsTool ? WithAlpha(_settings.Accent, 0x48) : _palette.Segment);
-
-        // The glow is a single filled shape, so its transparency can live in the brush and its
-        // opacity is free for the fade.
-        var glow = new Path { Data = glowShape, Fill = new SolidColorBrush(glowColor), Opacity = 0 };
-
         // Wrapped, and shortened with "…" only past two lines, if it's still too wide at the row's size
         // (see FitLabels); the centre says it in full while the button is lit.
+        var at = PointAt(midAngle, labelRadius);
         double maxWidth = Math.Max(labelWidth, labelSize * 3);
 
         var content = new StackPanel
         {
+            Orientation = Orientation.Vertical,
             Children =
             {
-                new TextBlock { Text = action.Glyph, FontFamily = IconFont, FontSize = glyphSize, HorizontalAlignment = HorizontalAlignment.Center },
+                new TextBlock
+                {
+                    Text = action.Glyph,
+                    FontFamily = IconFont,
+                    FontSize = glyphSize,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                },
                 new TextBlock
                 {
                     Text = action.Label,
@@ -928,7 +1095,7 @@ internal sealed class WheelView : Canvas
                     Margin = new Thickness(0, 2, 0, 0),
                     MaxWidth = maxWidth,
                     // Still too wide at the row's smallest size: two lines, and only then "…".
-                    TextWrapping = TextWrapping.Wrap,
+                    TextWrapping = _design == null ? TextWrapping.Wrap : TextWrapping.WrapWithOverflow,
                     TextAlignment = TextAlignment.Center,
                     MaxHeight = labelSize * 2.7,
                     TextTrimming = TextTrimming.CharacterEllipsis,
@@ -936,9 +1103,18 @@ internal sealed class WheelView : Canvas
             },
         };
         content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var at = PointAt(midAngle, labelRadius);
         SetLeft(content, at.X - content.DesiredSize.Width / 2);
         SetTop(content, at.Y - content.DesiredSize.Height / 2);
+
+        Path body, glow;
+        if (_design == null)
+        {
+            body = new Path { Data = shape, StrokeThickness = corner * 2, StrokeLineJoin = PenLineJoin.Round };
+            Paint(body, action.IsTool ? WithAlpha(_settings.Accent, 0x48) : _palette.Segment);
+            glow = new Path { Data = glowShape, Fill = new SolidColorBrush(glowColor), Opacity = 0 };
+        }
+        else
+            (body, glow) = FacetButton(action, shape, corner, labelRadius);
 
         var text = new SolidColorBrush(_palette.Text);
         var group = new Canvas { RenderTransform = new TranslateTransform(), Children = { body, glow, content } };

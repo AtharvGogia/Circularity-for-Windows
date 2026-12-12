@@ -4,12 +4,13 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Windows.Media;
 using Circularity.Engine;
 
 namespace Circularity;
 
-/// <summary>User preferences, stored as JSON in %APPDATA%\Circularity\settings.json.</summary>
+/// <summary>User preferences, stored as JSON in %APPDATA%\Circularity\settings.json (or Data\settings.json in portable mode).</summary>
 internal sealed class Settings
 {
     /// <summary>Current settings schema version. Increment when adding fields that need migration.</summary>
@@ -29,6 +30,9 @@ internal sealed class Settings
     /// <summary>Wheel diameter in device-independent pixels.</summary>
     public int WheelSize { get; set; } = 260;
 
+    [JsonConverter(typeof(WheelStyleConverter))]
+    public WheelStyle WheelStyle { get; set; } = WheelStyle.Classic;
+
     /// <summary>Accent colour as #RRGGBB, used for the highlighted button and tool buttons.</summary>
     public string AccentColor { get; set; } = DefaultAccent;
 
@@ -43,6 +47,12 @@ internal sealed class Settings
 
     public bool RightClickTrigger { get; set; } = true;
     public bool ShiftTrigger { get; set; } = true;
+
+    /// <summary>How the checked apps affect the right-click and Shift drag gestures.</summary>
+    public GestureAppMode GestureAppMode { get; set; } = GestureAppMode.OnlyListed;
+
+    /// <summary>Older settings have no app rules, so they start with the same apps as a fresh install.</summary>
+    public List<GestureApp> GestureApps { get; set; } = GestureApp.Defaults.ToList();
 
     /// <summary>Ctrl+Alt+C opens the wheel for the files selected in Explorer or on the desktop.</summary>
     public bool HotkeyEnabled { get; set; } = true;
@@ -114,14 +124,30 @@ internal sealed class Settings
     /// </summary>
     public Dictionary<string, ButtonLayout> ButtonLayouts { get; set; } = new();
 
-    public static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Circularity", "settings.json");
+    public static readonly string FilePath = AppPaths.SettingsFilePath;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
-        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+        Converters = { new JsonStringEnumConverter() }
     };
+
+    private sealed class WheelStyleConverter : JsonConverter<WheelStyle>
+    {
+        public override WheelStyle Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.String &&
+                Enum.TryParse<WheelStyle>(reader.GetString(), ignoreCase: true, out var style))
+                return style;
+            if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value))
+                return (WheelStyle)value;
+            reader.Skip();
+            return WheelStyle.Classic;
+        }
+
+        public override void Write(Utf8JsonWriter writer, WheelStyle value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value.ToString());
+    }
 
     public Color Accent
     {
@@ -142,6 +168,7 @@ internal sealed class Settings
     public Settings Clone()
     {
         var copy = (Settings)MemberwiseClone();
+        copy.GestureApps = new List<GestureApp>(GestureApps);
         copy.Presets = new List<Preset>(Presets);
         copy.WatchedFolders = new List<WatchedFolder>(WatchedFolders);
         copy.UseCounts = UseCounts.ToDictionary(pair => pair.Key, pair => new Dictionary<string, int>(pair.Value));
@@ -266,11 +293,22 @@ internal sealed class Settings
     private Settings Normalized()
     {
         WheelSize = Math.Clamp(WheelSize, MinWheelSize, MaxWheelSize);
+        if (!Enum.IsDefined(WheelStyle))
+            WheelStyle = WheelStyle.Classic;
         Opacity = Math.Clamp(Opacity, 0.4, 1);
         AccentColor = string.IsNullOrWhiteSpace(AccentColor) ? DefaultAccent : AccentColor;
         // Still on the old default, and never picked: it was never really chosen, so it moves to the new one.
         if (!AccentChosen && string.Equals(AccentColor, OldDefaultAccent, StringComparison.OrdinalIgnoreCase))
             AccentColor = DefaultAccent;
+        if (!Enum.IsDefined(GestureAppMode))
+            GestureAppMode = GestureAppMode.OnlyListed;
+        GestureApps = (GestureApps ?? GestureApp.Defaults.ToList())
+            .OfType<GestureApp>()
+            .Select(app => app with { ProcessName = GestureApp.NormalizeProcessName(app.ProcessName) })
+            .Where(app => app.ProcessName.Length > 0)
+            .DistinctBy(app => app.ProcessName, StringComparer.OrdinalIgnoreCase)
+            .Select(app => string.IsNullOrWhiteSpace(app.DisplayName) ? app with { DisplayName = app.ProcessName } : app)
+            .ToList();
         Presets = (Presets ?? new()).Where(p => p is { Id.Length: > 0, Name.Length: > 0 } && (p.Resize != null) != (p.Compress != null)).ToList();
         ButtonLayouts ??= new();
         UseCounts ??= new();

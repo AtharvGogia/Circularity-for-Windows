@@ -32,6 +32,8 @@ internal partial class WelcomeWindow : Window
     public WelcomeWindow(Settings settings)
     {
         InitializeComponent();
+        if (AppPaths.IsPortable)
+            WithoutDraggingText.Text = "Select files in File Explorer or on the desktop and press Ctrl+Alt+C.";
         ShareUsageCheck.IsChecked = settings.ShareUsageCount;
 
         var small = settings.Clone();
@@ -40,7 +42,7 @@ internal partial class WelcomeWindow : Window
         // The view leaves room around the wheel for the More arc, which this demo never opens. Taking
         // that room back out of its layout size centres the wheel itself in the box (the box clips).
         _demo.Margin = new Thickness(-(_demo.Extent - small.WheelSize) / 2);
-        _demo.SetActions(DemoActions, "holiday.jpg", "3.4 MB");
+        _demo.SetActions(DemoActions, "holiday.jpg", "3.4 MB", "holiday.jpg", 1);
         DemoHost.Content = _demo;
 
         // Light up each button in turn, like a cursor moving around the wheel.

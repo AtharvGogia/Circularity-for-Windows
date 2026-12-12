@@ -181,6 +181,13 @@ internal static class Previews
                 window.Tabs.SelectedItem = tab;
                 return window;
             }
+            SettingsWindow GestureApps(AppTheme theme)
+            {
+                var settings = new Settings { Theme = theme };
+                settings.GestureApps.Insert(0, new GestureApp("OneCommander", "One Commander"));
+                var window = new SettingsWindow(settings, recentlyIgnoredApps: () => new[] { "dopus" });
+                return OnTab(window, window.GeneralTab);
+            }
             TutorialWindow Tutorial(AppTheme theme, int chapter)
             {
                 var window = new TutorialWindow(new Settings { Theme = theme }, (_, _) => true);
@@ -192,7 +199,8 @@ internal static class Previews
             {
                 ("settings", theme => new SettingsWindow(new Settings { Theme = theme })),
                 ("settings-buttons", theme => { var w = new SettingsWindow(WithPreset(theme)); return OnTab(w, w.ButtonsTab); }),
-                ("settings-general", theme => { var w = new SettingsWindow(new Settings { Theme = theme }); return OnTab(w, (TabItem)w.Tabs.Items[2]); }),
+                ("settings-general", theme => { var w = new SettingsWindow(new Settings { Theme = theme }); return OnTab(w, w.GeneralTab); }),
+                ("settings-gesture-apps", GestureApps),
                 ("settings-about", theme => { var w = new SettingsWindow(new Settings { Theme = theme }, null, new Circularity.Engine.FfmpegConverter()); return OnTab(w, w.AboutTab); }),
                 ("settings-features", theme => { var w = new SettingsWindow(new Settings { Theme = theme, OutputFolder = @"D:\Converted", CopyToClipboardOnFinish = true }); return OnTab(w, (TabItem)w.Tabs.Items[3]); }),
                 ("settings-help", theme => { var w = new SettingsWindow(new Settings { Theme = theme }); return OnTab(w, (TabItem)w.Tabs.Items[4]); }),
@@ -223,6 +231,12 @@ internal static class Previews
                     window.ShowInTaskbar = false;
                     window.Show();
                     window.UpdateLayout();
+                    if (name == "settings-gesture-apps" && window is SettingsWindow settingsWindow)
+                    {
+                        double headingTop = settingsWindow.GestureAppsHeading.TranslatePoint(new Point(), settingsWindow.GeneralScroll).Y;
+                        settingsWindow.GeneralScroll.ScrollToVerticalOffset(headingTop - 8);
+                        settingsWindow.UpdateLayout();
+                    }
                     // The About tab fills in once it has looked around the PC.
                     if (name == "settings-about")
                         Settle(2500);
@@ -265,7 +279,7 @@ internal static class Previews
     }
 
     /// <summary>Lets WPF's animation clock run for a while, pumping messages as a real app would.</summary>
-    private static void Settle(int milliseconds)
+    internal static void Settle(int milliseconds)
     {
         var until = DateTime.UtcNow.AddMilliseconds(milliseconds);
         while (DateTime.UtcNow < until)
@@ -278,7 +292,7 @@ internal static class Previews
         }
     }
 
-    private static void Save(FrameworkElement element, string path, Brush? background = null)
+    internal static void Save(FrameworkElement element, string path, Brush? background = null)
     {
         element.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         element.Arrange(new Rect(element.DesiredSize));

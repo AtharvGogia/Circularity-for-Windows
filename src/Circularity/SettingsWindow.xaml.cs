@@ -51,8 +51,11 @@ internal partial class SettingsWindow : Window
 
     /// <param name="canHandle">What this PC can convert, so the preview shows the same buttons as the real wheel.</param>
     /// <param name="ffmpeg">The FFmpeg in use, for the About tab.</param>
-    public SettingsWindow(Settings current, Func<string, Engine.Operation, bool>? canHandle = null, Engine.FfmpegConverter? ffmpeg = null)
+    /// <param name="recentlyIgnoredApps">Process names remembered by the gesture hook, newest first.</param>
+    public SettingsWindow(Settings current, Func<string, Engine.Operation, bool>? canHandle = null,
+        Engine.FfmpegConverter? ffmpeg = null, Func<IReadOnlyList<string>>? recentlyIgnoredApps = null)
     {
+        _recentlyIgnoredApps = recentlyIgnoredApps ?? (() => Array.Empty<string>());
         InitializeComponent();
         _settings = current.Clone();
         _canHandle = canHandle ?? ((_, _) => true);
@@ -80,11 +83,15 @@ internal partial class SettingsWindow : Window
         PreviewDocument.Checked += (_, _) => ShowPreviewFor("report.docx", FileKind.Document);
         PreviewHost.Content = _preview;
 
-        VersionText.Text = $"Circularity {Diagnostics.AppVersion()}";
+        VersionText.Text = AppPaths.IsPortable
+            ? $"Circularity {Diagnostics.AppVersion()} (Portable)"
+            : $"Circularity {Diagnostics.AppVersion()}";
 
-        // Looking for FFmpeg, Office and the rest takes a moment, so only when the tab is first opened.
         Tabs.SelectionChanged += async (_, e) =>
         {
+            if (e.Source == Tabs && Tabs.SelectedItem == GeneralTab)
+                BuildRecentlyIgnoredApps();
+            // Looking for FFmpeg, Office and the rest takes a moment, so only when the tab is first opened.
             if (e.Source == Tabs && Tabs.SelectedItem == AboutTab && _diagnostics == null)
             {
                 var items = await Diagnostics.CollectAsync(_ffmpeg);
@@ -96,7 +103,10 @@ internal partial class SettingsWindow : Window
                 });
             }
         };
+        Activated += (_, _) => BuildRecentlyIgnoredApps();
 
+        WheelStyleCombo.ItemsSource = Enum.GetValues<WheelStyle>();
+        WheelStyleCombo.SelectionChanged += (_, _) => OnControlChanged();
         SizeSlider.ValueChanged += (_, _) => OnControlChanged();
         OpacitySlider.ValueChanged += (_, _) => OnControlChanged();
         RightClickCheck.Click += (_, _) => OnControlChanged();
@@ -126,9 +136,19 @@ internal partial class SettingsWindow : Window
             option.Checked += (_, _) => OnControlChanged();
 
         // Lives in the registry (shared with the installer) rather than settings.json, so it's read
-        // and written directly, and "Reset to defaults" leaves it alone.
-        StartupCheck.IsChecked = StartAtSignIn.IsEnabled;
-        StartupCheck.Click += (_, _) => OnStartupClicked();
+        // and written directly, and "Reset to defaults" leaves it alone. Disabled in portable mode
+        // so a portable copy never writes a fixed exe path into the registry.
+        if (AppPaths.IsPortable)
+        {
+            StartupCheck.IsChecked = false;
+            StartupCheck.IsEnabled = false;
+            StartupPortableNote.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            StartupCheck.IsChecked = StartAtSignIn.IsEnabled;
+            StartupCheck.Click += (_, _) => OnStartupClicked();
+        }
 
         LoadControls();
     }
@@ -136,11 +156,14 @@ internal partial class SettingsWindow : Window
     private void LoadControls()
     {
         _loading = true;
+        WheelStyleCombo.SelectedItem = _settings.WheelStyle;
         SizeSlider.Value = _settings.WheelSize;
         OpacitySlider.Value = Math.Round(_settings.Opacity * 100);
         RightClickCheck.IsChecked = _settings.RightClickTrigger;
         ShiftCheck.IsChecked = _settings.ShiftTrigger;
         HotkeyCheck.IsChecked = _settings.HotkeyEnabled;
+        GestureAppModeCombo.SelectedIndex = _settings.GestureAppMode == GestureAppMode.AllExceptListed ? 1 : 0;
+        BuildGestureApps();
         NotifyFinishCheck.IsChecked = _settings.NotifyOnFinish;
         CopyClipboardCheck.IsChecked = _settings.CopyToClipboardOnFinish;
         NotifyStartCheck.IsChecked = _settings.NotifyOnStart;
@@ -348,6 +371,7 @@ internal partial class SettingsWindow : Window
         if (_loading)
             return;
 
+        _settings.WheelStyle = (WheelStyle?)WheelStyleCombo.SelectedItem ?? WheelStyle.Classic;
         _settings.WheelSize = (int)SizeSlider.Value;
         _settings.Opacity = OpacitySlider.Value / 100;
         _settings.RightClickTrigger = RightClickCheck.IsChecked == true;
@@ -426,7 +450,7 @@ internal partial class SettingsWindow : Window
         // The sample isn't a real file, so it gets a typical size to show what the wheel's centre says.
         string size = _kind switch { FileKind.Image => "3.1 MB", FileKind.Video => "48 MB", FileKind.Audio => "7.2 MB", _ => "220 KB" };
         if (actions.Length > 0)
-            _preview.SetActions(actions, _sample, size);
+            _preview.SetActions(actions, _sample, size, _sample, 1);
         else
             _preview.SetActions(actions, label);
         BuildButtonList(actions);

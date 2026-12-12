@@ -16,7 +16,9 @@ namespace EngineSmokeTest;
 ///
 ///   dotnet run --project src/EngineSmokeTest
 ///   dotnet run --project src/EngineSmokeTest -- --render-previews &lt;folder&gt;   (PNGs of the UI)
+///   dotnet run --project src/EngineSmokeTest -- --render-designs &lt;folder&gt;    (experimental wheel PNGs)
 ///   dotnet run --project src/EngineSmokeTest -c Release -- --bench-wheel   (wheel timings)
+///   dotnet run --project src/EngineSmokeTest -c Release -- --fps-test [--software] [--style &lt;name&gt;]
 /// </summary>
 internal static class Program
 {
@@ -26,8 +28,12 @@ internal static class Program
     {
         if (args.Length == 2 && args[0] == "--render-previews")
             return Previews.Render(args[1]);
+        if (args.Length == 2 && args[0] == "--render-designs")
+            return DesignPreviews.Render(args[1]);
         if (args.Length == 1 && args[0] == "--bench-wheel")
             return WheelBench.Run();
+        if (args.Length > 0 && args[0] == "--fps-test")
+            return WheelFpsTest.Run(args[1..]);
         if (args.Length == 1 && args[0] == "--drag-test")
             return DragTest.Run();
         if (args.Length == 1 && args[0] == "--startup-test")
@@ -739,7 +745,8 @@ internal static class Program
         });
         string tracker = Path.Combine(dir, "tracker.svg");
         string site = $"http://127.0.0.1:{port}";
-        File.WriteAllText(tracker, "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"200\" height=\"100\">" +
+        File.WriteAllText(tracker, $"<?xml-stylesheet type=\"text/css\" href=\"{site}/pi.css\"?>" +
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"200\" height=\"100\">" +
             $"<style>@import url({site}/a.css); .x {{ fill: url({site}/p.svg#g) }}</style>" +
             $"<rect width=\"200\" height=\"100\" fill=\"#3b82f6\"/><rect class=\"x\" width=\"20\" height=\"20\"/>" +
             $"<image width=\"100\" height=\"100\" xlink:href=\"{site}/tracker.png\"/><image width=\"100\" height=\"100\" href=\"{site}/other.png\"/></svg>");

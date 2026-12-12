@@ -83,10 +83,13 @@ internal sealed partial class UpdateChecker
     {
         if (update.InstallerUrl is not { } url)
             throw new InvalidOperationException("This release has no installer attached.");
-        var uri = new Uri(url);
         // Only ever download from GitHub itself (it redirects to its own download servers).
-        if (uri.Scheme != Uri.UriSchemeHttps || !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"Refusing to download an update from {uri.Host}.");
+        if (!IsSafeGitHubUrl(url))
+        {
+            string host = Uri.TryCreate(url, UriKind.Absolute, out var bad) ? bad.Host : url;
+            throw new InvalidOperationException($"Refusing to download an update from {host}.");
+        }
+        var uri = new Uri(url);
 
         string folder = Path.Combine(Path.GetTempPath(), "Circularity-update");
         Directory.CreateDirectory(folder);
@@ -137,6 +140,28 @@ internal sealed partial class UpdateChecker
     /// </summary>
     public static void StartInstaller(string installerPath) =>
         Process.Start(new ProcessStartInfo(installerPath, "/SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1") { UseShellExecute = true });
+
+    /// <summary>Whether <paramref name="url"/> is an https://github.com/ link for this repository, safe to open or download from.</summary>
+    public static bool IsSafeGitHubUrl(string? url) => TryParseSafeGitHubUri(url, out _);
+
+    /// <summary>Returns <paramref name="pageUrl"/> if it's a safe GitHub URL for this repository, otherwise <see cref="ReleasesPage"/>.</summary>
+    public static string SafeReleasePageUrl(string? pageUrl) =>
+        TryParseSafeGitHubUri(pageUrl, out var uri) ? uri.AbsoluteUri : ReleasesPage;
+
+    private static bool TryParseSafeGitHubUri(string? url, out Uri uri)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out uri!)
+            && uri.Scheme == Uri.UriSchemeHttps
+            && uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+            && uri.IsDefaultPort
+            && string.IsNullOrEmpty(uri.UserInfo)
+            && uri.AbsolutePath.StartsWith($"/{Repository}/", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        uri = null!;
+        return false;
+    }
 
     public static bool TryParseVersion(string tag, out Version version)
     {

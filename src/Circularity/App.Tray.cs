@@ -99,6 +99,11 @@ public partial class App
         _undoItem = new Forms.ToolStripMenuItem("Undo last conversion", null, (_, _) => UndoLast()) { Enabled = false };
         menu.Items.Add(_undoItem);
 
+        // Portable mode (and fallback balloons) have no Undo button on the notification, so a
+        // watched folder's last conversion needs a tray entry of its own.
+        _undoWatchedItem = new Forms.ToolStripMenuItem("Undo last watched-folder conversion", null, (_, _) => Undo(_undo.Watched)) { Visible = false };
+        menu.Items.Add(_undoWatchedItem);
+
         menu.Items.Add("Open log", null, (_, _) =>
         {
             Log.Flush();

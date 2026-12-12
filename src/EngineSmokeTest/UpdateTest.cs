@@ -29,7 +29,7 @@ internal static class UpdateTest
 
         var current = UpdateChecker.CurrentVersion;
         var newer = new Version(current.Major, current.Minor + 1, 0);
-        string installerUrl = $"https://github.com/test/test/releases/download/v{newer}/CircularitySetup-{newer}.exe";
+        string installerUrl = $"https://github.com/{UpdateChecker.Repository}/releases/download/v{newer}/CircularitySetup-{newer}.exe";
 
         // A newer release with an installer attached.
         var latest = await Checker(_ => Json(Release($"v{newer}", installerUrl))).GetLatestAsync();
@@ -92,7 +92,7 @@ internal static class UpdateTest
     private static string Release(string tag, string installerUrl) => $$"""
         {
           "tag_name": "{{tag}}",
-          "html_url": "https://github.com/test/test/releases/tag/{{tag}}",
+          "html_url": "https://github.com/{UpdateChecker.Repository}/releases/tag/{{tag}}",
           "body": "What's new",
           "assets": [
             { "name": "notes.txt", "browser_download_url": "https://github.com/test/test/notes.txt" },

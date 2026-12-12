@@ -106,6 +106,33 @@ internal sealed class UndoLastConversion
     private sealed record Result(string Path, long Size, DateTime Written, int Files = 1);
 }
 
+/// <summary>
+/// The user's own last conversion and a watched folder's last one, kept apart. A watched folder converts
+/// whenever a file arrives, unasked, so its results mustn't take the place of what the user just did:
+/// "Undo last conversion" in the tray always means the user's own, and each notification's Undo button
+/// says which record it came from. (Not looked up by path: a name can turn up in both, when a result
+/// was deleted and the same name produced again by the other kind of conversion.)
+/// </summary>
+internal sealed class UndoRecords
+{
+    public UndoRecords(Func<string, bool>? recycle = null)
+    {
+        Own = new UndoLastConversion(recycle);
+        Watched = new UndoLastConversion(recycle);
+    }
+
+    /// <summary>The results of the user's last conversion: what the tray's "Undo last conversion" removes.</summary>
+    public UndoLastConversion Own { get; }
+
+    /// <summary>The results of a watched folder's last conversion, undone from its own notification.</summary>
+    public UndoLastConversion Watched { get; }
+
+    /// <summary>The record for the user's own conversions, or for a watched folder's.</summary>
+    public UndoLastConversion Of(bool fromWatchedFolder) => fromWatchedFolder ? Watched : Own;
+
+    public void Remember(IEnumerable<string> outputs, bool fromWatchedFolder) => Of(fromWatchedFolder).Remember(outputs);
+}
+
 /// <param name="Removed">Moved to the Recycle Bin.</param>
 /// <param name="Changed">Left alone, because they'd been changed since (or couldn't be moved).</param>
 /// <param name="Gone">Already deleted or moved by the user.</param>

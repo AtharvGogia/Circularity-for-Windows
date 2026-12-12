@@ -19,7 +19,7 @@ namespace Circularity;
 internal static class CrashGuard
 {
     /// <summary>A copy of every crash, newest last; only the last few are kept.</summary>
-    public static readonly string Folder = Path.Combine(Path.GetDirectoryName(Log.FilePath)!, "crashes");
+    public static readonly string Folder = AppPaths.CrashesFolder;
 
     /// <summary>Written when the process is about to end, and read (then deleted) by the next start.</summary>
     private static string PendingPath => Path.Combine(Folder, "pending.txt");

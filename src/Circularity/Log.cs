@@ -7,14 +7,13 @@ using System.Threading;
 namespace Circularity;
 
 /// <summary>
-/// Appends timestamped lines to %LOCALAPPDATA%\Circularity\log.txt. Lines are written by a background
+/// Appends timestamped lines to %LOCALAPPDATA%\Circularity\log.txt (or Data\log.txt in portable mode). Lines are written by a background
 /// thread, so a caller never waits on the disk: the mouse hook logs from its own thread, and Windows
 /// silently removes a hook that's slow to answer. <see cref="Flush"/> waits for what's queued.
 /// </summary>
 internal static class Log
 {
-    public static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Circularity", "log.txt");
+    public static readonly string FilePath = AppPaths.LogFilePath;
 
     private static readonly object Gate = new();
     private static readonly Queue<string> Pending = new();

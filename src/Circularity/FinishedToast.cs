@@ -15,6 +15,8 @@ internal static class FinishedToast
     public const string Open = "open";
     public const string OpenFolder = "folder";
     public const string Undo = "undo";
+    /// <summary>Undo on a watched folder's notification, which undoes that folder's results, not the user's own.</summary>
+    public const string UndoWatched = "undo-watched";
 
     private const string ActionKey = "action";
     private const string PathKey = "path";
@@ -49,7 +51,8 @@ internal static class FinishedToast
     /// <param name="path">The result (the first one, for several); a folder for PDF pages.</param>
     /// <param name="single">One file, so it can be opened; several only get Open folder.</param>
     /// <param name="canUndo">Adds Undo, which sends the results to the Recycle Bin.</param>
-    public static bool TryShow(string title, string body, string path, bool single, bool canUndo = false)
+    /// <param name="undoWatched">The results came from a watched folder, so Undo removes those (see <see cref="UndoWatched"/>).</param>
+    public static bool TryShow(string title, string body, string path, bool single, bool canUndo = false, bool undoWatched = false)
     {
         try
         {
@@ -63,7 +66,7 @@ internal static class FinishedToast
                 builder.AddButton(Button("Open", Open, path));
             builder.AddButton(Button("Open folder", OpenFolder, path));
             if (canUndo)
-                builder.AddButton(Button("Undo", Undo, path));
+                builder.AddButton(Button("Undo", undoWatched ? UndoWatched : Undo, path));
             builder.Show();
             return true;
         }
