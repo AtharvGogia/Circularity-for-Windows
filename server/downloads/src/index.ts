@@ -29,6 +29,8 @@ import dashboardJs from "./dashboard/app.js?raw";
 import dashboardCss from "./dashboard/app.css?raw";
 
 const SITE = "https://circularity.atharvgogia.in/";
+/** Optional secret (not declared in the config, so deploys don't require it): raises GitHub's rate limit. */
+const githubToken = () => (env as unknown as { GITHUB_TOKEN?: string }).GITHUB_TOKEN;
 const SUMMARY_TTL_S = 300;
 
 function text(body: string, status = 200, headers: Record<string, string> = {}): Response {
@@ -64,7 +66,7 @@ async function download(request: Request, req: DownloadRequest, ctx: ExecutionCo
 	};
 
 	try {
-		let releases = await getReleases(env.GITHUB_TOKEN, ctx);
+		let releases = await getReleases(githubToken(), ctx);
 		let version = req.requested === "latest" ? (releases?.latest ?? (await latestFromRedirect())) : req.requested;
 		if (!version) {
 			// GitHub can't be reached at all: send people to the releases page rather than fail.
@@ -78,7 +80,7 @@ async function download(request: Request, req: DownloadRequest, ctx: ExecutionCo
 		if (releases) {
 			const has = () => releases!.releases.find((r) => r.version === version)?.assets.some((a) => a.name === asset.file);
 			// A release published in the last few minutes may not be in the cached list yet.
-			if (!has()) releases = (await getReleases(env.GITHUB_TOKEN, ctx, { refreshIfOlderThanMs: 60_000 })) ?? releases;
+			if (!has()) releases = (await getReleases(githubToken(), ctx, { refreshIfOlderThanMs: 60_000 })) ?? releases;
 			if (!has()) return text("Not found", 404);
 		}
 
@@ -122,7 +124,7 @@ async function summary(url: URL, ctx: ExecutionContext): Promise<Response> {
 	const hit = await caches.default.match(cacheKey).catch(() => undefined);
 	if (hit) return json(await hit.json());
 
-	const releases = await getReleases(env.GITHUB_TOKEN, ctx);
+	const releases = await getReleases(githubToken(), ctx);
 	const accountId = env.CF_ACCOUNT_ID;
 	const token = env.ANALYTICS_TOKEN;
 	let daily: DailyRow[] = [];

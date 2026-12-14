@@ -96,14 +96,17 @@ data, and only on localhost.
 
 ## Deploy
 
-1. **Fill in `cloudflare.config.ts`:**
+0. **Enable Analytics Engine** once for the account: Workers & Pages → Analytics Engine. Until then,
+   deploys fail with error 10089.
+1. **Fill in `cloudflare.config.ts`** (already filled in for the live deployment):
    - `CF_ACCOUNT_ID`: the account ID.
    - `ACCESS_TEAM_DOMAIN`: `https://<team>.cloudflareaccess.com`.
    - `ACCESS_AUD`: the Access application's audience tag.
 2. **Create a Cloudflare API token** with only **Account → Account Analytics → Read**, then
-   `npx cf secret put ANALYTICS_TOKEN`.
+   `npx cf secret put ANALYTICS_TOKEN`. For the very first deploy, when the Worker doesn't exist yet,
+   pass it with `npx cf deploy --secrets-file <file>` instead.
 3. **Optional GitHub token:** a fine-grained token with no permissions, set with
-   `npx cf secret put GITHUB_TOKEN`. It only raises GitHub's rate limit. Not needed at today's
+   `npx cf secret put GITHUB_TOKEN`. It isn't declared in the config, so deploys don't require it. It only raises GitHub's rate limit. Not needed at today's
    traffic: the release list is fetched about six times an hour per location.
 4. **Create the Access application** under Zero Trust → Access → Applications → Self-hosted:
    - domain `dl.circularity.atharvgogia.in`, path `stats`;

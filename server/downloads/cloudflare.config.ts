@@ -13,14 +13,12 @@ export default defineConfig({
 			// Download events. Created on first write; nothing to set up.
 			DOWNLOADS: bindings.analyticsEngineDataset({ name: "circularity_downloads" }),
 			// For the dashboard's queries (the SQL API needs the account).
-			CF_ACCOUNT_ID: bindings.text("<account id>"),
+			CF_ACCOUNT_ID: bindings.text("24a569d6a56b4b230f8753e42013856e"),
 			// The Cloudflare Access application protecting /stats (see README).
-			ACCESS_TEAM_DOMAIN: bindings.text("https://<team>.cloudflareaccess.com"),
-			ACCESS_AUD: bindings.text("<access application audience tag>"),
+			ACCESS_TEAM_DOMAIN: bindings.text("https://drgogia.cloudflareaccess.com"),
+			ACCESS_AUD: bindings.text("a55c651286a8ebbce0806d3bf3216ee97b8c4a080c4d6113d39a18710a996494"),
 			// An API token with only "Account Analytics: Read". Set with `cf secret put ANALYTICS_TOKEN`.
 			ANALYTICS_TOKEN: bindings.secret(),
-			// Optional: a fine-grained GitHub token with no permissions, only to raise the API rate limit.
-			GITHUB_TOKEN: bindings.secret(),
 		},
 	},
 });
