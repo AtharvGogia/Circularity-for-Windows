@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<title>Circularity downloads</title>
+<link rel="stylesheet" href="/stats/app.css">
+<script type="module" src="/stats/app.js"></script>
+</head>
+<body>
+<main class="viz-root">
+	<header class="top">
+		<div>
+			<h1>Circularity downloads</h1>
+			<p class="sub" id="meta">Loading…</p>
+		</div>
+		<div class="range" role="group" aria-label="Time range">
+			<button type="button" data-days="7">7 days</button>
+			<button type="button" data-days="30" aria-pressed="true">30 days</button>
+			<button type="button" data-days="90">90 days</button>
+		</div>
+	</header>
+
+	<p class="notice" id="notice" hidden></p>
+
+	<section class="tiles" aria-label="Totals">
+		<div class="tile">
+			<h2>Download requests</h2>
+			<p class="big" id="t-downloads">–</p>
+			<p class="note">Counted redirects, after leaving out HEAD, bots and automated checks</p>
+		</div>
+		<div class="tile">
+			<h2>All requests</h2>
+			<p class="big" id="t-all">–</p>
+			<p class="note" id="t-excluded">Every redirect, unfiltered</p>
+		</div>
+		<div class="tile">
+			<h2>Today so far</h2>
+			<p class="big" id="t-today">–</p>
+			<p class="note">Since 00:00 UTC</p>
+		</div>
+	</section>
+
+	<section class="growth" aria-label="Growth">
+		<div class="tile"><h2>Yesterday</h2><p class="mid" id="g-day">–</p><p class="note" id="g-day-d"></p></div>
+		<div class="tile"><h2>7 days to yesterday</h2><p class="mid" id="g-week">–</p><p class="note" id="g-week-d"></p></div>
+		<div class="tile"><h2>30 days to yesterday</h2><p class="mid" id="g-month">–</p><p class="note" id="g-month-d"></p></div>
+	</section>
+
+	<section class="card wide">
+		<div class="card-head">
+			<h2>Downloads over time</h2>
+			<ul class="legend">
+				<li><span class="key key-bar"></span>Download requests</li>
+				<li><span class="key key-line"></span>All requests</li>
+			</ul>
+		</div>
+		<div class="chart" id="timeline"></div>
+		<details>
+			<summary>Show as a table</summary>
+			<div class="table-wrap"><table id="timeline-table"><thead><tr><th>Day (UTC)</th><th>Download requests</th><th>All requests</th></tr></thead><tbody></tbody></table></div>
+		</details>
+	</section>
+
+	<div class="grid">
+		<section class="card"><h2>By channel</h2><ol class="bars" id="channels"></ol></section>
+		<section class="card"><h2>Requests, filtered and unfiltered</h2><ol class="bars" id="traffic"></ol></section>
+		<section class="card"><h2>Countries</h2><ol class="bars" id="countries"></ol></section>
+		<section class="card"><h2>Versions</h2><ol class="bars" id="versions"></ol></section>
+		<section class="card"><h2>Architecture</h2><ol class="bars" id="arch"></ol></section>
+		<section class="card"><h2>Installer or portable</h2><ol class="bars" id="kinds"></ol></section>
+	</div>
+
+	<section class="card wide">
+		<h2>GitHub's own download counts</h2>
+		<p class="note">Every download GitHub has served for each file since it was published, through any route, including the ones this gateway redirects. So it overlaps the numbers above: don't add them together. GitHub keeps no dates, countries or sources for these.</p>
+		<p class="mid gh-total" id="gh-total">–</p>
+		<div class="table-wrap"><table id="gh-table"><thead><tr><th>Release</th><th>Published</th><th>Files</th><th>Downloads</th></tr></thead><tbody></tbody></table></div>
+	</section>
+
+	<footer class="foot">
+		<p>Counted at the redirect. A request isn't a finished download, and a download isn't an install: neither is visible from here. No IP addresses, user agents or identifiers are stored. Data is kept for three months.</p>
+	</footer>
+</main>
+</body>
+</html>
