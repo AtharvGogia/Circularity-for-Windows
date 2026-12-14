@@ -39,6 +39,15 @@ installs for your user only (no admin prompt) and includes everything it needs. 
 later) or Windows 11, 64-bit. On Windows on Arm, the x64 build runs under emulation; native Arm64
 is planned for 1.0.
 
+Or install it with [winget](https://learn.microsoft.com/windows/package-manager/), which is built
+into Windows 10 and 11:
+
+```bash
+winget install circularity
+```
+
+and update it later with `winget upgrade circularity`.
+
 The installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC" the
 first time: choose **More info → Run anyway**.
 
