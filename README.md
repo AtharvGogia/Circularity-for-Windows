@@ -494,8 +494,11 @@ Releases are built and published by hand. CI only builds and tests each push.
 2. Write the release notes in `docs/releases/x.y.z.md`, ending with a "For developers" section.
 3. Build the installer and portable zip with `build\build.ps1`
    (`artifacts\CircularitySetup-x.y.z.exe` and `artifacts\Circularity-x.y.z-portable.zip`).
-4. Update `bucket\circularity.json` with the new `version`, `url`, and the SHA-256 of the portable
-   zip from `Get-FileHash artifacts\Circularity-x.y.z-portable.zip -Algorithm SHA256`.
+4. Update `bucket\circularity.json` with the new `version`, `url`
+   (`https://dl.circularity.atharvgogia.in/scoop/x.y.z/Circularity-x.y.z-portable.zip`), and the
+   SHA-256 of the portable zip from `Get-FileHash artifacts\Circularity-x.y.z-portable.zip -Algorithm SHA256`.
+   Keep the file names as they are: the download gateway only serves `CircularitySetup-x.y.z.exe`
+   and `Circularity-x.y.z-portable.zip`.
 5. Commit and push, then publish both the installer and the portable zip, tagged `vx.y.z`:
    `gh release create vx.y.z artifacts\CircularitySetup-x.y.z.exe artifacts\Circularity-x.y.z-portable.zip --title "Circularity x.y.z" --notes-file docs/releases/x.y.z.md --target <full commit SHA>`
 
@@ -521,6 +524,13 @@ days. The Worker never reads or stores your IP address, though Cloudflare, which
 address the way any website's host does. The only thing it shows is the totals (people today, this
 week, this month, and which versions), which I use to know whether anyone's actually using this.
 If you turn it on, thank you!
+
+Downloads from the website, Scoop and the in-app updater go through
+`dl.circularity.atharvgogia.in`, a Cloudflare Worker (code in [`server/downloads`](server/downloads))
+that sends you on to the file on GitHub and counts the download. It keeps the channel, version,
+file, country and whether the request looked like a bot, and nothing else: no IP address, browser
+details or identifier. The file itself always comes from GitHub, unchanged. If the Worker is
+unreachable, the updater downloads from GitHub directly.
 
 ## Feedback
 

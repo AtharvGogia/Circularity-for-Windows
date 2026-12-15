@@ -5,7 +5,7 @@
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/AtharvGogia/Circularity-for-Windows/releases/download/v0.7.0/Circularity-0.7.0-portable.zip",
+            "url": "https://dl.circularity.atharvgogia.in/scoop/0.7.0/Circularity-0.7.0-portable.zip",
             "hash": "a1e39e37f2fa613bc4aea0c275284c9a9df1029b28f9ac05d9d813ea783b1c45"
         }
     },
@@ -20,7 +20,7 @@
     "autoupdate": {
         "architecture": {
             "64bit": {
-                "url": "https://github.com/AtharvGogia/Circularity-for-Windows/releases/download/v$version/Circularity-$version-portable.zip"
+                "url": "https://dl.circularity.atharvgogia.in/scoop/$version/Circularity-$version-portable.zip"
             }
         }
     }

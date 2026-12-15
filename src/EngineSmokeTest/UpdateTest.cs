@@ -55,6 +55,40 @@ internal static class UpdateTest
         bool rejected = await Throws(() => Checker(_ => Bytes(fake)).DownloadInstallerAsync(update, null));
         Check("a fake installer is rejected and deleted", rejected && !File.Exists(fakePath));
 
+        // Downloads go through the download gateway first and fall back to GitHub.
+        var gateway = UpdateChecker.GatewayUrl($"v{newer}", new Uri(installerUrl));
+        Check("gateway link is built from the release file",
+            gateway?.AbsoluteUri == $"{UpdateChecker.DownloadGateway}/update/{newer}/CircularitySetup-{newer}.exe", $"{gateway}");
+        Check("odd tags skip the gateway", UpdateChecker.GatewayUrl("nightly", new Uri(installerUrl)) == null);
+
+        async Task<string> Hosts(Func<HttpRequestMessage, HttpResponseMessage> respond)
+        {
+            var seen = new System.Collections.Generic.List<string>();
+            await Throws(() => Checker(r => { seen.Add(r.RequestUri!.Host); return respond(r); }).DownloadInstallerAsync(update, null));
+            return string.Join(" > ", seen);
+        }
+        string viaGateway = await Hosts(r => r.RequestUri!.Host == "dl.circularity.atharvgogia.in"
+            ? new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(fake),
+                // What a followed redirect looks like: the response's request is the final one.
+                RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://release-assets.githubusercontent.com/file"),
+            }
+            : Bytes(fake));
+        Check("a working gateway is used on its own", viaGateway == "dl.circularity.atharvgogia.in", viaGateway);
+        string downGateway = await Hosts(r => r.RequestUri!.Host == "dl.circularity.atharvgogia.in"
+            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            : Bytes(fake));
+        Check("a failing gateway falls back to GitHub", downGateway == "dl.circularity.atharvgogia.in > github.com", downGateway);
+        string strayGateway = await Hosts(r => r.RequestUri!.Host == "dl.circularity.atharvgogia.in"
+            ? new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(fake),
+                RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://example.com/file"),
+            }
+            : Bytes(fake));
+        Check("a gateway landing off GitHub falls back", strayGateway == "dl.circularity.atharvgogia.in > github.com", strayGateway);
+
         // The real installer passes the check.
         if (realInstaller != null && File.Exists(realInstaller))
         {

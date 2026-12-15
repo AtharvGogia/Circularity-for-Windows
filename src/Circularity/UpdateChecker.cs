@@ -26,6 +26,8 @@ internal sealed partial class UpdateChecker
 {
     public const string Repository = "AtharvGogia/Circularity-for-Windows";
     public const string ReleasesPage = $"https://github.com/{Repository}/releases";
+    /// <summary>Counts downloads on their way to GitHub; see server/downloads.</summary>
+    public const string DownloadGateway = "https://dl.circularity.atharvgogia.in";
 
     private readonly HttpClient _http;
     private readonly string _latestReleaseUrl;
@@ -95,22 +97,13 @@ internal sealed partial class UpdateChecker
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, Path.GetFileName(uri.LocalPath));
 
-        using (var response = await _http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
+        // Through Circularity's download gateway first, so the download is counted (anonymously: see
+        // server/downloads), then straight from GitHub if the gateway has any trouble at all. Either
+        // way the file comes from GitHub, and it's checked below before anything runs it.
+        if (GatewayUrl(update.Tag, uri) is not { } gateway
+            || !await TryDownloadAsync(gateway, path, progress, viaGateway: true, cancellationToken))
         {
-            response.EnsureSuccessStatusCode();
-            long? total = response.Content.Headers.ContentLength;
-            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-            await using var target = File.Create(path);
-            var buffer = new byte[81920];
-            long received = 0;
-            int read;
-            while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
-            {
-                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                received += read;
-                if (total > 0)
-                    progress?.Report((double)received / total.Value);
-            }
+            await TryDownloadAsync(uri, path, progress, viaGateway: false, cancellationToken);
         }
 
         if (!LooksLikeOurInstaller(path))
@@ -120,6 +113,61 @@ internal sealed partial class UpdateChecker
         }
         return path;
     }
+
+    /// <summary>
+    /// Downloads <paramref name="source"/> to <paramref name="path"/>. A gateway download returns false
+    /// on any failure (so the caller can go to GitHub directly), and also unless it ended up on
+    /// GitHub's own download servers; a direct download throws as before.
+    /// </summary>
+    private async Task<bool> TryDownloadAsync(Uri source, string path, IProgress<double>? progress, bool viaGateway, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await _http.GetAsync(source, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            if (viaGateway && !IsGitHubDownloadHost(response.RequestMessage?.RequestUri))
+                return false;
+            long? total = response.Content.Headers.ContentLength;
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            await using var target = File.Create(path);
+            var buffer = new byte[81920];
+            long received = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+            {
+                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                received += read;
+                if (total > 0)
+                    progress?.Report((double)received / total.Value);
+            }
+            return true;
+        }
+        catch (Exception) when (viaGateway && !cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The gateway link for a release file on GitHub, like
+    /// https://dl.circularity.atharvgogia.in/update/0.8.0/CircularitySetup-0.8.0.exe, or null if the
+    /// tag or file name isn't one the gateway would accept (the download then goes to GitHub directly).
+    /// </summary>
+    internal static Uri? GatewayUrl(string tag, Uri githubUri)
+    {
+        string version = tag.StartsWith('v') ? tag[1..] : tag;
+        string file = Path.GetFileName(githubUri.LocalPath);
+        if (!GatewayVersion().IsMatch(version) || !GatewayFile().IsMatch(file))
+            return null;
+        return new Uri($"{DownloadGateway}/update/{version}/{file}");
+    }
+
+    /// <summary>GitHub and the servers it hands release downloads to.</summary>
+    internal static bool IsGitHubDownloadHost(Uri? uri) =>
+        uri is { Scheme: "https" }
+        && (uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+            || uri.Host.Equals("objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase)
+            || uri.Host.Equals("release-assets.githubusercontent.com", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>A Windows program whose version information says it's Circularity's setup, by Atharv Gogia.</summary>
     public static bool LooksLikeOurInstaller(string path)
@@ -189,4 +237,10 @@ internal sealed partial class UpdateChecker
 
     [GeneratedRegex(@"^CircularitySetup-.*\.exe$", RegexOptions.IgnoreCase)]
     private static partial Regex InstallerName();
+
+    [GeneratedRegex(@"^\d{1,4}(\.\d{1,4}){2,3}$")]
+    private static partial Regex GatewayVersion();
+
+    [GeneratedRegex(@"^[A-Za-z0-9.-]{1,64}$")]
+    private static partial Regex GatewayFile();
 }
