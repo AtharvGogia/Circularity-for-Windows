@@ -591,7 +591,15 @@ Ideas and "it would be nice if…" are just as welcome as bugs.
 
 ## Licence
 
-Circularity is open source under the [MIT licence](LICENSE): © 2026 Atharv Gogia. The installer
+Circularity is open source under the [MIT licence](LICENSE): © 2026 Atharv Gogia. Use it, change it
+and share it however you like.
+
+One small request, not a condition: if you publish your own version, please give it its own name and
+logo, so people can tell the two apart. The name can still have "Circularity" in it, with something
+added. For the logo, try a different design rather than just a new colour, since the app already
+recolours its own icon to match your accent colour.
+
+The installer
 bundles third-party components under their own licences (FFmpeg under the LGPL, and others);
 they're listed in `build/installer/THIRD-PARTY-NOTICES.txt` and ship in the app's `licenses` folder.
 
