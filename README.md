@@ -18,7 +18,7 @@ count a day; see [Privacy](#privacy).)
 [![GitHub Release](https://img.shields.io/github/v/release/AtharvGogia/Circularity-for-Windows?include_prereleases&label=Latest%20Release)](https://github.com/AtharvGogia/Circularity-for-Windows/releases)
 [![GitHub Downloads](https://img.shields.io/github/downloads/AtharvGogia/Circularity-for-Windows/total?label=Total%20Downloads)](https://github.com/AtharvGogia/Circularity-for-Windows/releases)
 [![winget](https://img.shields.io/winget/v/AtharvGogia.Circularity?label=winget)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/AtharvGogia/Circularity)
-[![Daily Users (opt-in)](https://img.shields.io/endpoint?url=https%3A%2F%2Fcircularity-usage.gogiaatharv.workers.dev%2Fbadge&label=Daily%20Users%20(opt-in))](#privacy)
+[![Daily Users](https://img.shields.io/endpoint?url=https%3A%2F%2Fcircularity-usage.gogiaatharv.workers.dev%2Fbadge&label=Daily%20Users)](#privacy)
 
 Made by **Atharv Gogia**. Open source under the [MIT licence](LICENSE). It's a one-person side
 project, so if something breaks or you have an idea, I'd really like to hear about it.
@@ -301,8 +301,8 @@ Settings is live: hover and click it, and switch it between image, video, audio 
   Tesseract install with language checkboxes for text recognition, and turn each on or off),
   and **check for updates automatically**, on by default for new installs: when Circularity starts, or
   every day, 3 days, week or 30 days. A new version is mentioned once, in a notification that opens
-  the update window. Also **help count how many people use Circularity**, off unless you turn it
-  on (see [Privacy](#privacy))
+  the update window. Also **help count how many people use Circularity** (see
+  [Privacy](#privacy))
 - **Help**: the tutorial, the welcome guide, and **Report a bug**, which opens a new GitHub issue
   and copies the diagnostics (below) to the clipboard to paste into it. They stay on the clipboard,
   never in the web address, since they include folder paths
@@ -531,7 +531,7 @@ smooth out over time.
 | `TutorialWindow.xaml(.cs)` | The full tutorial: chapters, a wheel to try, and a practice picture. |
 | `StartAtSignIn.cs` | The start-at-sign-in toggle (shared with the installer). |
 | `App.xaml.cs` / `App.*.cs` | Startup and wiring, split across partial files: tray and notifications (`App.Tray.cs`), gestures and incoming files (`App.Input.cs`), wheel actions (`App.Actions.cs`), tool dialogs (`App.Tools.cs`), batch results and undo (`App.Results.cs`), update and usage timers (`App.Background.cs`), and settings/help windows (`App.Windows.cs`). |
-| `UsagePing.cs` | Opt-in anonymous daily usage count. |
+| `UsagePing.cs` | The anonymous daily usage count. |
 | `UpdateChecker.cs` / `UpdateWindow.xaml(.cs)` | "Check for updates": GitHub Releases, download, verify, upgrade. |
 
 ## Publishing a release
@@ -561,8 +561,9 @@ text recognition, which runs entirely locally. Circularity goes online for at mo
 
 - **Checking for updates** (on for new installs; if you had Circularity before, it stays the way
   you had it): it asks GitHub for the latest release, at the interval you choose.
-- **A daily count of how many people use it** (off unless you turn it on, on the welcome screen or
-  in Settings): at most once a day, it sends a random ID made when you turned the count on, and the
+- **A daily count of how many people use it** (on for new installs, and the welcome screen says so and
+  lets you untick it before anything is sent; if you had Circularity before, it asks you once and stays
+  off unless you say yes): at most once a day, it sends a random ID made when the count came on, and the
   version number, like `{"id": "3f2b…", "version": "x.y.z"}`. Nothing else: no files, file names,
   folder paths, or account or computer names. The ID isn't tied to you; turning the count off
   deletes it, and turning it back on makes a new one.
@@ -572,7 +573,7 @@ keeps one row per ID per day (the day comes from the server's clock) and deletes
 days. The Worker never reads or stores your IP address, though Cloudflare, which runs it, sees the
 address the way any website's host does. The only thing it shows is the totals (people today, this
 week, this month, and which versions), which I use to know whether anyone's actually using this.
-If you turn it on, thank you!
+If you leave it on, thank you!
 
 Downloads from the website, Scoop and the in-app updater go through
 `dl.circularity.atharvgogia.in`, a Cloudflare Worker (code in [`server/downloads`](server/downloads))

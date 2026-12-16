@@ -25,6 +25,7 @@ public partial class App
             bool share = _welcomeWindow.ShareUsageCount;
             _welcomeWindow = null;
             _settings.SetShareUsageCount(share);
+            _settings.UsageChoiceMade = true;
             _settings.Save();
             // The first attempt waited for this window to close, so it starts afresh.
             _usageTimersOn = null;
@@ -32,6 +33,22 @@ public partial class App
             ScheduleMemoryRelease();
         };
         _welcomeWindow.Show();
+    }
+
+    /// <summary>Asks people who updated from a version where the count was off whether to join it. Only ever once.</summary>
+    private void AskAboutUsage()
+    {
+        var window = Dialog(new UsageWindow());
+        window.Closed += (_, _) =>
+        {
+            _settings.UsageChoiceMade = true;
+            if (window.Accepted)
+                _settings.SetShareUsageCount(true);
+            _settings.Save();
+            StartUsagePing();
+            ScheduleMemoryRelease();
+        };
+        window.Show();
     }
 
     /// <summary>
@@ -140,6 +157,7 @@ public partial class App
             // Kept by the app, not shown in Settings, so the window's copy may be out of date.
             settings.LastNotifiedUpdate = _settings.LastNotifiedUpdate;
             settings.UseCounts = _settings.UseCounts;
+            settings.UsageChoiceMade = _settings.UsageChoiceMade;
             if (settings.ShareUsageCount && _settings.ShareUsageCount)
             {
                 settings.UsageId = _settings.UsageId;

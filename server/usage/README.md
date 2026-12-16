@@ -7,7 +7,8 @@ one ping a day while **Settings → Features → Help count how many people use 
 POST /ping   {"id": "<random GUID>", "version": "x.y.z"}
 ```
 
-The count is off unless the user turns it on. The Worker stores the UTC day, the ID and the version
+The count is on for new installs, which can untick it on the welcome screen before anything is sent.
+People who updated from before 0.8.0 are asked once, and it stays off unless they say yes. The Worker stores the UTC day, the ID and the version
 in a D1 table, and nothing else: it never reads the IP address or any other header (Cloudflare sees
 the address, as for any request). Rows older than 90 days are deleted every night.
 

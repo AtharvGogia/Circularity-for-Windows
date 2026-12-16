@@ -99,8 +99,11 @@ internal sealed class Settings
     /// <summary>The newest release the background check has already mentioned, so it's mentioned only once.</summary>
     public string? LastNotifiedUpdate { get; set; }
 
-    /// <summary>Send the anonymous daily count (see <see cref="UsagePing"/>). Off unless the user turns it on.</summary>
+    /// <summary>Send the anonymous daily count (see <see cref="UsagePing"/>). The welcome screen offers it already ticked; it stays off, and nothing is sent, until that (or <see cref="UsageWindow"/>) is closed.</summary>
     public bool ShareUsageCount { get; set; } = false;
+
+    /// <summary>Set once the user has been shown the count and could say no: on the welcome screen, in <see cref="UsageWindow"/>, or by turning it on in an older version.</summary>
+    public bool UsageChoiceMade { get; set; }
 
     /// <summary>The random ID sent with the count. Made when the count is on, and dropped when it's turned off.</summary>
     public string? UsageId { get; set; }
@@ -294,6 +297,9 @@ internal sealed class Settings
         ShareUsageCount = share;
         NormalizeUsage();
     }
+
+    /// <summary>Whether to ask about the count: someone who had Circularity before it was on by default, and hasn't turned it on.</summary>
+    public bool ShouldAskAboutUsage => WelcomeShown && !UsageChoiceMade && !ShareUsageCount;
 
     private void NormalizeUsage()
     {

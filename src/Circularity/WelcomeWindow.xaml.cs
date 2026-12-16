@@ -34,7 +34,8 @@ internal partial class WelcomeWindow : Window
         InitializeComponent();
         if (AppPaths.IsPortable)
             WithoutDraggingText.Text = "Select files in File Explorer or on the desktop and press Ctrl+Alt+C.";
-        ShareUsageCheck.IsChecked = settings.ShareUsageCount;
+        // Ticked to start with; nothing is sent before this window closes, so unticking it means never.
+        ShareUsageCheck.IsChecked = settings.ShareUsageCount || !settings.UsageChoiceMade;
 
         var small = settings.Clone();
         small.WheelSize = 240;

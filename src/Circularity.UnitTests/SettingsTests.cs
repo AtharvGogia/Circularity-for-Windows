@@ -216,6 +216,14 @@ public class SettingsMigrationTests
         Assert.Null(settings.UsageId);
     }
 
+    [Theory]
+    [InlineData("{}", false)] // a new install: the welcome screen covers it
+    [InlineData("{\"Version\": 2, \"WelcomeShown\": true}", true)]
+    [InlineData("{\"Version\": 2, \"WelcomeShown\": true, \"ShareUsageCount\": true}", false)]
+    [InlineData("{\"Version\": 2, \"WelcomeShown\": true, \"UsageChoiceMade\": true}", false)]
+    public void OnlyPeopleWhoUpdated_AreAskedAboutTheCount_AndOnlyOnce(string json, bool ask) =>
+        Assert.Equal(ask, Settings.FromJson(json).ShouldAskAboutUsage);
+
     [Fact]
     public void SetShareUsageCount_OffClearsTheIdAndOnMakesANewOne()
     {

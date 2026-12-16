@@ -199,6 +199,10 @@ public partial class App : Application
             _settings.Save();
             ShowWelcome();
         }
+        else if (_settings.ShouldAskAboutUsage && !e.Args.Contains(FinishedToast.ActivatedArgument))
+        {
+            AskAboutUsage();
+        }
         else if (_settings.NotifyOnStart && !e.Args.Contains(FinishedToast.ActivatedArgument))
         {
             // (Not when started by clicking an old notification: the click itself is the point.)

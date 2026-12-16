@@ -231,6 +231,7 @@ internal static class Previews
                     return OnTab(w, w.FeaturesTab);
                 }),
                 ("settings-help", theme => { var w = new SettingsWindow(new Settings { Theme = theme }); return OnTab(w, (TabItem)w.Tabs.Items[4]); }),
+                ("usage", _ => new UsageWindow()),
                 ("welcome", theme => new WelcomeWindow(new Settings { Theme = theme })),
                 ("update", _ => { var w = new UpdateWindow(checkNow: false); w.ShowAvailable("0.5.0", SampleReleaseNotes); return w; }),
                 ("tutorial", theme => Tutorial(theme, 0)),

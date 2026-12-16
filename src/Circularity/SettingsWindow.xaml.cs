@@ -779,7 +779,10 @@ internal partial class SettingsWindow : Window
 
     private void ReportBug_Click(object sender, RoutedEventArgs e) => BugReportRequested?.Invoke();
 
-    private void UsageDetails_Click(object sender, RoutedEventArgs e) =>
+    private void UsageDetails_Click(object sender, RoutedEventArgs e) => OpenUsageDetails();
+
+    /// <summary>Opens the privacy section of the README, which says exactly what the count sends.</summary>
+    internal static void OpenUsageDetails() =>
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo($"https://github.com/{UpdateChecker.Repository}#privacy") { UseShellExecute = true });
 
     private void SourceCode_Click(object sender, RoutedEventArgs e) =>
