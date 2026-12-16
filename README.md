@@ -5,14 +5,12 @@
   </picture>
 </p>
 
-A file converter for Windows that lives at your cursor: drag a file, tap right-click (or Shift)
-mid-drag, and drop it on a button in the wheel that pops up around it.
+A small file converter for Windows that lives at your cursor. Drag a file, tap right-click (or Shift)
+while you're still dragging, and drop it on a button in the wheel that appears.
 
 ![Dragging a photo, tapping right-click, opening More, and dropping it on GIF](docs/media/drag.gif)
 
-Everything happens on your PC: your files are never uploaded, and the original is never changed.
-(Circularity only goes online to check for updates and, if you turn it on, to send one anonymous
-count a day; see [Privacy](#privacy).)
+It's free, your files stay on your PC, and the original is never changed.
 
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![GitHub Release](https://img.shields.io/github/v/release/AtharvGogia/Circularity-for-Windows?include_prereleases&label=Latest%20Release)](https://github.com/AtharvGogia/Circularity-for-Windows/releases)
@@ -20,219 +18,305 @@ count a day; see [Privacy](#privacy).)
 [![winget](https://img.shields.io/winget/v/AtharvGogia.Circularity?label=winget)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/AtharvGogia/Circularity)
 [![Daily Users](https://img.shields.io/endpoint?url=https%3A%2F%2Fcircularity-usage.gogiaatharv.workers.dev%2Fbadge&label=Daily%20Users)](#privacy)
 
-Made by **Atharv Gogia**. Open source under the [MIT licence](LICENSE). It's a one-person side
-project, so if something breaks or you have an idea, I'd really like to hear about it.
+## Get Circularity
 
-## Where the idea came from
-
-Circularity wouldn't exist without [Tangerine](https://tangerineformac.com/), a lovely file
-converter for the Mac by LEAP STUDIO that pops up a wheel of formats right where you're dragging a
-file. When I saw it, I loved the idea and wished I could use it on Windows, so I set out to build
-my own. Circularity is written from scratch for Windows, but the idea of converting a file right
-at your cursor is theirs, and the credit for it belongs to them. Thank you for such a good idea. If
-you're on a Mac, do give Tangerine a try.
-
-## Download
-
-Get `CircularitySetup-x.y.z.exe` from the
-[Releases page](https://github.com/AtharvGogia/Circularity-for-Windows/releases) and run it. It
-installs for your user only (no admin prompt) and includes everything it needs. Windows 10 (1809 or
-later) or Windows 11, 64-bit. On Windows on Arm, the x64 build runs under emulation; native Arm64
-is planned for 1.0.
-
-Or install it with [winget](https://learn.microsoft.com/windows/package-manager/), which is built
-into Windows 10 and 11:
+Download `CircularitySetup-x.y.z.exe` from the
+[Releases page](https://github.com/AtharvGogia/Circularity-for-Windows/releases) and run it, or use winget:
 
 ```bash
 winget install circularity
 ```
 
-and update it later with `winget upgrade circularity`.
+You'll need 64-bit Windows 10 (1809 or later) or Windows 11. It installs just for you, so there's no admin
+prompt.
 
-The installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC" the
-first time: choose **More info → Run anyway**.
+> [!TIP]
+> Windows may say "Windows protected your PC" the first time, because the installer isn't code-signed.
+> Choose **More info → Run anyway**.
 
-To update later, right-click the tray icon → **Check for updates…** (or use the button in Settings);
-automatic checks are on by default in Settings → Features.
-
-### Portable & Scoop
-
-If you'd rather not run an installer (or want to carry Circularity on a USB stick), download
-`Circularity-x.y.z-portable.zip` from the
-[Releases page](https://github.com/AtharvGogia/Circularity-for-Windows/releases), unpack it
-anywhere and run `Circularity.exe` — or install it with [Scoop](https://scoop.sh/):
+**Don't want to install anything?** Download `Circularity-x.y.z-portable.zip` from the same page, unzip it
+anywhere (a USB stick works) and run `Circularity.exe`. It's on [Scoop](https://scoop.sh/) too:
 
 ```bash
 scoop bucket add circularity https://github.com/AtharvGogia/Circularity-for-Windows
 scoop install circularity
 ```
 
-What's different in the portable version:
+Circularity tells you when there's a new version. You can also check from the tray icon's menu.
 
-- **Self-contained data**: a `portable.txt` file beside `Circularity.exe` keeps settings, logs,
-  crash reports, WebView2 data and the LibreOffice profile inside a `Data` folder next to the app
-  (Scoop persists `Data` across updates). Delete `portable.txt` to use the normal per-user folders
-  instead.
-- **No registry or Explorer hooks**: there is no right-click **Convert with Circularity** /
-  **Send to** menu entry and no **Start at sign-in** toggle.
-- **Plain notifications**: finished notifications are tray balloons without Open, Open folder or
-  Undo buttons; clicking one shows the result in File Explorer, and **Undo** lives in the tray menu
-  (including **Undo last watched-folder conversion** after a watched folder runs).
-- **Manual updates**: **Check for updates…** still checks GitHub and links to the release page to
-  download the new portable zip (or run `scoop update circularity` if installed with Scoop).
+## Using it
 
-The first time it starts, a short welcome shows you the gesture, and there's a full tutorial under
-**Help** whenever you want it. Thanks for giving it a try!
+1. Start dragging a file, in File Explorer or on the desktop.
+2. While still holding the button, **tap right-click** or **press Shift** (handy on a touchpad).
+3. Move onto a button and let go. The new file appears next to the original.
 
-## What it does
+Changed your mind? Let go in the middle to cancel. If there are more choices, rest on **More** to see them.
 
-A tray app that:
+**Rather not drag?** Select your files and press **Ctrl+Alt+C**, or right-click them and choose **Convert
+with Circularity** (on Windows 11, it's under "Show more options").
 
-1. Watches for a file drag (left button held and moved), using system-wide low-level hooks.
-2. Opens the wheel when, mid-drag, you either:
-   - **press the right mouse button**, or
-   - **press Shift**. This is the fallback for touchpads, where pressing two buttons while
-     dragging is awkward. If Shift was already held when the drag started, the wheel stays out
-     of the way, so Explorer's own Shift-to-move still works.
+![Selecting a PDF, pressing Ctrl+Alt+C and picking TXT with the arrow keys](docs/media/keyboard.gif)
 
-   The right-click or Shift press is swallowed, so the app you're dragging from never sees it.
-3. Shows a translucent wheel around the cursor, its ring split into curved, icon-labelled segments. The wheel is a
-   real drop target: keep dragging onto a button and release. Dropping in the middle cancels;
-   dragging off the wheel dismisses it, and the drag carries on as normal.
+**Picked the wrong thing?** Choose **Undo** on the notification, and the new file goes to the Recycle Bin.
 
-   The ring holds **at most six buttons**, so each stays big enough to aim at without looking. When a
-   file has more to offer, the bottom one becomes **More**: resting on it fans the rest out into an
-   arc just outside the wheel, which you drop onto the same way. Everyday formats sit at the top and
-   on the right; buttons that open a dialog first (Resize, Compress, Crop) always sit to the left of
-   More, on the ring or at the left end of the arc. The arc holds five; past that, a second
-   arc opens around it and the two share the buttons, eleven at most. That's the most the wheel
-   shows: 16 buttons in all, and Settings → Buttons says which ones don't fit. Near the bottom of the screen, where the arc
-   wouldn't fit, More moves to the top and the arc opens upwards instead. Whichever button you're
-   on, the middle of the wheel says what it does in full ("Convert to WEBP", "Crop…"), so a long
-   name shortened on its button is never a guess.
+![Converting holiday.jpg to PNG by mistake, then Undo on the notification: the PNG goes to the Recycle Bin](docs/media/undo.gif)
 
-   ![With four saved buttons, More opens two arcs; the drag crosses the first and drops on Thumb in the second](docs/media/two-arcs.gif)
+There's a short welcome the first time, and a full tutorial under **Help** in the tray icon's menu.
 
-   The wheel animates at your monitor's full refresh rate using your graphics card (around 40 MB of
-   memory while idle) and comes in **three styles** (Settings → Wheel): **Classic** (the default
-   translucent ring), **Facet** (matte wedges, a solid centre and a thin accent edge on the button
-   you're on), and **Halo** (a preview of your file in the middle, ringed by the buttons, with an
-   accent arc pointing at the highlighted one and the action named below the preview; files without
-   a preview show their type, and several files show the count and total size).
+## What it can do
 
-   ![The three wheel styles — Classic, Facet and Halo — each hovering PNG and opening More onto GIF](docs/media/styles.gif)
+| Files | Turn them into | Other tools |
+| --- | --- | --- |
+| **Pictures**, including iPhone HEIC and SVG | PNG, JPG, WebP, AVIF, GIF, PDF and more | Resize, crop, compress |
+| **Videos** | MP4, WebM, MOV, GIF, or just the sound as MP3 | Resize, crop, trim, compress to a size you choose |
+| **Audio** | MP3, WAV, FLAC, OGG, M4A | Trim |
+| **PDFs** | Pictures or text | Reorder, rotate, delete and split pages, add or remove a password, compress |
+| **Markdown, web pages and text files** | PDF (Markdown to HTML too) | Add a password |
+| **Word, Excel and PowerPoint files** | PDF and more, with Office or LibreOffice installed | Add a password |
 
-   By default the wheel **adapts to how you use it**: the buttons you use most move to the front,
-   onto the ring. Turn it off in Settings → Buttons, or set your own order there, which then stays
-   put. BMP and TIFF are hidden until you turn them on, since few people need them.
+You can also:
 
-   While you drag, the label under the file says what letting go will do ("Convert to PNG", or
-   "Cancel" over the middle), for drags that Windows draws, such as those from File Explorer.
+- **Combine** several pictures and PDFs into one PDF by dragging them together.
+- **Make your own buttons** for a resize or compression you use often.
+- **Watch a folder**, so new files in it are converted on their own:
 
-   **Without dragging**, the same wheel opens at the cursor in click mode: hover and click a button,
-   or use the arrow keys and Enter; Esc, the centre or clicking elsewhere cancels. Three ways in:
+  ![A watched Screenshots folder: a new screenshot lands as a PNG, and a JPG of it turns up by itself](docs/media/watched-folder.gif)
 
-   ![Selecting a PDF, pressing Ctrl+Alt+C and picking TXT with the arrow keys](docs/media/keyboard.gif)
+- **Make it yours**, with three wheel styles, light and dark themes, and any accent colour:
 
-   - **Ctrl+Alt+C** with files selected in File Explorer (any tab) or on the desktop
-   - **Right-click → Convert with Circularity** (added by the installer; on Windows 11 it's under
-     "Show more options")
-   - **Right-click → Send to → Circularity**, which hands over every selected file at once
+  ![The three wheel styles, Classic, Facet and Halo, each hovering PNG and opening More onto GIF](docs/media/styles.gif)
 
-   Launching Circularity while it's already running hands the files to the running copy (or, with no
-   files, opens Settings), so these never start a second copy.
-4. Runs the job in the background:
-   - **Images** → PNG, JPG, BMP, GIF, TIFF (Windows Imaging Component), WebP (decoded by Windows,
-     encoded by FFmpeg's libwebp), PDF, **AVIF** (encoded by FFmpeg's libaom, keeping transparency),
-     **HEIC** (by Windows' own HEIF encoder, so only on PCs with Microsoft's HEVC extension,
-     which many have preinstalled; elsewhere the button doesn't appear), and **TXT** (text
-     recognition via an optional user-installed Tesseract; see below). **iPhone HEIC/HEIF photos
-     and AVIF** are read everywhere: by Windows when it has the codec, otherwise by the bundled
-     FFmpeg, so reading them doesn't need the HEVC extension. Photos taken sideways come out the
-     right way up.
-     **SVG** files are read and drawn with Svg.Skia, keeping transparency. Being vector, small ones
-     (icons) come out at 1024 px rather than at their tiny nominal size, and huge ones at most
-     4096 px. Anything an SVG links to outside itself (web pictures, fonts, styles, other files) is
-     ignored, so converting one never contacts a server.
-   - **Video** → MP4, WebM, MOV, GIF, MP3 (FFmpeg); reads iPhone HEVC and ProRes videos too
-   - **Audio** → MP3, WAV, FLAC, OGG, M4A (FFmpeg); reads Apple's CAF, AIFF and Apple Lossless too
-   - **Resize** (images and video): to a width × height, keeping the aspect ratio (fit inside),
-     ignoring it (stretch), or — for images — fitting inside a solid colour, gradient or blurred
-     background. Opens a small dialog that shows the resulting size.
-   - **Compress**:
-     - **Images**: by **quality** percentage, or to a **target file size** (e.g. 500 KB), where it
-       keeps the highest quality that fits and scales the picture down only if even low quality is
-       too big. Saved as JPG (transparent areas become white); the notification shows the size before
-       and after.
-     - **Videos**: higher quality / balanced / smaller file, or to a **target size** (e.g. 25 MB, with
-       buttons for common limits), optionally at a lower resolution (1080p, 720p, 480p). The window
-       estimates the result's size. Saved as H.264 MP4, which plays everywhere; a target size that
-       would make the picture too blocky lowers the resolution automatically.
-     - **PDFs**: light (200 dpi), balanced (150 dpi) or strong (100 dpi). Only the pictures inside are
-       re-saved smaller (with PDFium); text and drawings stay exactly as they were. Every page is
-       compared with the original afterwards, and if any would look different, the PDF is left alone.
-   - **Trim** (videos and audio): pick the start and end with sliders or by typing a time, with the
-     frame at each cut point shown. **Exact cut** re-encodes so it starts and ends exactly there;
-     **quick cut** copies the streams (instant, no quality loss, but a video may start a little early,
-     at the previous keyframe).
-   - **Crop** (images and video): opens an editor with a crop box you can move, resize from any
-     corner or edge, or redraw, optionally locked to 1:1, 4:3, 3:2, 16:9 or 9:16. Videos are
-     shown as a frame from about one second in. Several files are cropped one after another.
-   - **Documents**, with nothing extra to install:
-     - **PDF** → PNG / JPG (one image per page; several pages go into a `name (pages)` folder) using
-       PDFium (the PDF engine in Chrome), and → TXT using PdfPig (with Tesseract reading scanned
-       pages that have no embedded text when installed)
-     - **Pages** (single unlocked PDFs): opens a page grid to drag pages into a new order, rotate or
-       delete them, extract selected pages (`name (pages).pdf`), or split into separate PDFs (one per
-       page or every N pages, in a `name (split)` folder) using the bundled qpdf. Your original file
-       is never changed.
-     - **Protect** (PDFs and any document that converts to PDF): encrypts with a password (AES-256)
-       using the bundled qpdf and saves `name (protected).pdf`. For non-PDF documents, converts to
-       PDF first in a temporary folder and leaves your original untouched.
-     - **Unlock** (password-protected PDFs): saves an unlocked copy as `name (unlocked).pdf` using
-       qpdf. Locked PDFs show only Unlock on the wheel.
-     - **Markdown** → PDF or HTML, **HTML** → PDF, **TXT** → PDF, laid out by Edge (WebView2), on
-       A4 or US Letter depending on your region
-   - **Documents through Microsoft Office or LibreOffice**, when installed (otherwise these buttons
-     don't appear):
-     - **Documents** (DOCX / DOC / RTF / ODT) → PDF, DOCX, TXT (Microsoft Word or LibreOffice),
-       plus ODT, RTF, EPUB (LibreOffice)
-     - **Spreadsheets** (XLSX / XLS / ODS / CSV) → PDF (Microsoft Excel or LibreOffice), plus
-       XLSX, ODS, CSV — first sheet only — (LibreOffice)
-     - **Presentations** (PPTX / PPT / ODP) → PDF, PNG / JPG (one picture per slide; several slides
-       go into a `name (slides)` folder) via Microsoft PowerPoint or LibreOffice, plus PPTX, ODP
-       (LibreOffice)
-     - **Visio** (VSD / VSDX), **Publisher** (PUB), **Apple Pages / Numbers / Keynote** → PDF
-       (plus Keynote → PNG / JPG slides) through LibreOffice
+### Two optional helpers
 
-     Microsoft Office stays first for everything it already does, and runs invisibly (leaving any
-     open copy alone). LibreOffice is a free, optional extra that Circularity never includes or
-     installs: if you install it yourself (or locate a portable copy in **Settings → Features →
-     Extras**), Circularity runs it headlessly in its own isolated profile, one job at a time,
-     with macros disabled and external links blocked. Password-protected files fail straight away,
-     and a hung job is stopped after 3 minutes.
-   - **Text recognition through Tesseract**, when installed (otherwise these buttons don't appear):
-     - **Images** → **TXT**: reads printed text from any picture Circularity can open (including
-       HEIC, WebP, SVG and EXIF-rotated photos), flattening transparency on white and upscaling
-       small pictures before reading.
-     - **Searchable** (unlocked PDFs): adds an invisible, selectable text layer over scanned pages
-       using Tesseract and the bundled qpdf, saving `name (searchable).pdf`. Original page pictures
-       stay untouched, and pages that already have selectable text are left alone.
-     - **PDF → TXT** (scanned or mixed PDFs): keeps existing text pages as they are and reads
-       scanned pages in page order.
+Circularity works with two other free programs if you have them. They're made by other people and aren't
+included, but **Settings → Features → Extras** links to their downloads.
 
-     Tesseract is free and optional — Circularity never bundles, hosts or installs it. If you
-     install it yourself (or locate a copy in **Settings → Features → Extras**), you can pick
-     which installed languages to use there. Everything runs locally on your PC.
-   - **Combine** (two or more images and/or PDFs): one PDF with every page, in the order dropped.
-   - **Your own buttons**: tick "Also add this as a button on the wheel" in a Resize or Compress
-     window, and that exact resize or compression becomes a one-click button (named, say,
-     "1920×1080" or "Under 25 MB"). These run straight away, without the window. A compression
-     button only appears for the kind of file it was made for (a video one for videos, and so on).
+- **[LibreOffice](https://www.libreoffice.org/)** converts documents without Microsoft Office, and opens
+  Visio, Publisher, and Apple Pages, Numbers and Keynote files.
+- **[Tesseract](https://github.com/tesseract-ocr/tesseract)** reads the text in pictures and scanned PDFs,
+  and makes scanned PDFs searchable.
+
+### What it can't do well yet
+
+I'm sure there are rough edges I haven't found. These are the ones I know about:
+
+- **Dragging works in the apps on its list**: File Explorer, the desktop, and common browsers and mail apps.
+  You can add others in **Settings → General → Apps**. It stays out of the way of full-screen apps, and
+  Windows doesn't allow it from apps running as administrator.
+- **Some PCs can't save HEIC photos.** Opening them works everywhere.
+- **iPhone videos filmed in HDR** can come out a little pale.
+- **Animated GIFs** keep only their first frame when you edit them.
+- **PDFs can't be turned into Word files.**
+- **Handwriting** isn't read well, even with Tesseract.
+
+## Privacy
+
+Your files never leave your PC. Circularity goes online for two things, and you can turn both off in
+**Settings → Features**:
+
+- **Checking for updates.** It asks GitHub for the latest release. If you update from inside the app, the
+  download is counted too, without anything that identifies you.
+- **A daily count of how many people use it.** Once a day it sends a random ID and the version number, like
+  `{"id": "3f2b…", "version": "x.y.z"}`. No files, file names, folder paths, or account or computer names,
+  and your IP address isn't kept. Turning it off deletes the ID.
+
+On a new install the count starts ticked on the welcome screen, and nothing is sent until you close that
+screen. If you had Circularity before 0.8.0, it asks you once and stays off unless you say yes. If you
+leave it on, thank you. It really does help to know someone's out there.
+
+The [technical part](#how-the-counts-work) covers where the counts go and how long they're kept.
+
+## A note from me
+
+Hi, I'm Atharv. Thank you for being here.
+
+Circularity began because I saw [Tangerine](https://tangerineformac.com/), a lovely file converter for the
+Mac by LEAP STUDIO, and wished I could use something like it on Windows. I wrote Circularity from scratch,
+but the idea of converting a file right at your cursor is theirs, and so is the credit. If you're on a Mac,
+please give Tangerine a try.
+
+I make this on my own, so things will sometimes break, and I'm still learning as I go. If something goes
+wrong, or you have a small "it would be nice if…", I'd love to hear it. **Help → Report a bug** in the tray
+menu fills in the technical bits for you, or you can
+[open an issue](https://github.com/AtharvGogia/Circularity-for-Windows/issues).
+
+If it saves you even a few minutes, that makes me very happy.
+
+Atharv
+
+## Making your own version?
+
+> [!IMPORTANT]
+> **Please do! I'd just ask one kindness: if you share your version with others, give it its own name and
+> its own logo.**
+>
+> - **Name:** "Circularity" can be part of it, with something of your own added, like "Circularity Plus".
+> - **Logo:** please try a different design, not only a new colour. Circularity already recolours its own
+>   icon to match people's accent colour, so a recoloured one still looks like the original.
+>
+> This way people always know whose app they're using and who to ask for help. It's a request, not a rule,
+> and if your version is just for you, there's nothing to change.
+
+Circularity is open source under the [MIT licence](LICENSE), so you're free to use it, change it and share it.
+
+---
+
+# The technical part
+
+Everything below is for the curious, and for anyone who'd like to build or change Circularity. You don't
+need any of it to use the app.
+
+- [How the wheel works](#how-the-wheel-works)
+- [Every format and tool](#every-format-and-tool)
+- [Results, undo and watched folders](#results-undo-and-watched-folders)
+- [Every setting](#every-setting)
+- [Why some limits exist](#why-some-limits-exist)
+- [The portable version](#the-portable-version)
+- [How the counts work](#how-the-counts-work)
+- [Build the installer](#build-the-installer)
+- [Run it for development](#run-it-for-development)
+- [Test it](#test-it)
+- [How it's put together](#how-its-put-together)
+- [Publishing a release](#publishing-a-release)
+- [Bundled software and its licences](#bundled-software-and-its-licences)
+
+## How the wheel works
+
+Circularity is a tray app that watches for a file drag (left button held and moved) with system-wide
+low-level hooks. The right-click or Shift press that opens the wheel is swallowed, so the app you're
+dragging from never sees it. If Shift was already held when the drag started, the wheel stays out of the
+way, so Explorer's own Shift-to-move still works.
+
+The wheel is a real drop target. Dragging off it dismisses it, and the drag carries on as normal.
+
+The ring holds **at most six buttons**, so each stays big enough to aim at without looking. When a
+file has more to offer, the bottom one becomes **More**: resting on it fans the rest out into an
+arc just outside the wheel, which you drop onto the same way. Everyday formats sit at the top and
+on the right; buttons that open a dialog first (Resize, Compress, Crop) always sit to the left of
+More, on the ring or at the left end of the arc. The arc holds five; past that, a second
+arc opens around it and the two share the buttons, eleven at most. That's the most the wheel
+shows: 16 buttons in all, and Settings → Buttons says which ones don't fit. Near the bottom of the
+screen, where the arc wouldn't fit, More moves to the top and the arc opens upwards instead. Whichever button you're
+on, the middle of the wheel says what it does in full ("Convert to WEBP", "Crop…"), so a long
+name shortened on its button is never a guess.
+
+![With four saved buttons, More opens two arcs; the drag crosses the first and drops on Thumb in the second](docs/media/two-arcs.gif)
+
+The wheel animates at your monitor's full refresh rate using your graphics card (around 40 MB of
+memory while idle) and comes in **three styles** (Settings → Wheel): **Classic** (the default
+translucent ring), **Facet** (matte wedges, a solid centre and a thin accent edge on the button
+you're on), and **Halo** (a preview of your file in the middle, ringed by the buttons, with an
+accent arc pointing at the highlighted one and the action named below the preview; files without
+a preview show their type, and several files show the count and total size).
+
+By default the wheel **adapts to how you use it**: the buttons you use most move to the front,
+onto the ring. Turn it off in Settings → Buttons, or set your own order there, which then stays
+put. BMP and TIFF are hidden until you turn them on, since few people need them.
+
+While you drag, the label under the file says what letting go will do ("Convert to PNG", or
+"Cancel" over the middle), for drags that Windows draws, such as those from File Explorer.
+
+**Without dragging**, the wheel opens at the cursor in click mode: hover and click a button, or use the
+arrow keys and Enter. Esc, the centre or clicking elsewhere cancels. Besides Ctrl+Alt+C (which reads the
+selection from any File Explorer tab or the desktop) and the right-click menu, **Send to → Circularity**
+hands over every selected file at once.
+
+Launching Circularity while it's already running hands the files to the running copy (or, with no
+files, opens Settings), so these never start a second copy.
+
+## Every format and tool
+
+- **Images** → PNG, JPG, BMP, GIF, TIFF (Windows Imaging Component), WebP (decoded by Windows,
+  encoded by FFmpeg's libwebp), PDF, **AVIF** (encoded by FFmpeg's libaom, keeping transparency),
+  **HEIC** (by Windows' own HEIF encoder, so only on PCs with Microsoft's HEVC extension,
+  which many have preinstalled; elsewhere the button doesn't appear), and **TXT** (text
+  recognition via an optional user-installed Tesseract; see below). **iPhone HEIC/HEIF photos
+  and AVIF** are read everywhere: by Windows when it has the codec, otherwise by the bundled
+  FFmpeg, so reading them doesn't need the HEVC extension. Photos taken sideways come out the
+  right way up.
+  **SVG** files are read and drawn with Svg.Skia, keeping transparency. Being vector, small ones
+  (icons) come out at 1024 px rather than at their tiny nominal size, and huge ones at most
+  4096 px. Anything an SVG links to outside itself (web pictures, fonts, styles, other files) is
+  ignored, so converting one never contacts a server.
+- **Video** → MP4, WebM, MOV, GIF, MP3 (FFmpeg); reads iPhone HEVC and ProRes videos too
+- **Audio** → MP3, WAV, FLAC, OGG, M4A (FFmpeg); reads Apple's CAF, AIFF and Apple Lossless too
+- **Resize** (images and video): to a width × height, keeping the aspect ratio (fit inside),
+  ignoring it (stretch), or — for images — fitting inside a solid colour, gradient or blurred
+  background. Opens a small dialog that shows the resulting size.
+- **Compress**:
+  - **Images**: by **quality** percentage, or to a **target file size** (e.g. 500 KB), where it
+    keeps the highest quality that fits and scales the picture down only if even low quality is
+    too big. Saved as JPG (transparent areas become white); the notification shows the size before
+    and after.
+  - **Videos**: higher quality / balanced / smaller file, or to a **target size** (e.g. 25 MB, with
+    buttons for common limits), optionally at a lower resolution (1080p, 720p, 480p). The window
+    estimates the result's size. Saved as H.264 MP4, which plays everywhere; a target size that
+    would make the picture too blocky lowers the resolution automatically.
+  - **PDFs**: light (200 dpi), balanced (150 dpi) or strong (100 dpi). Only the pictures inside are
+    re-saved smaller (with PDFium); text and drawings stay exactly as they were. Every page is
+    compared with the original afterwards, and if any would look different, the PDF is left alone.
+- **Trim** (videos and audio): pick the start and end with sliders or by typing a time, with the
+  frame at each cut point shown. **Exact cut** re-encodes so it starts and ends exactly there;
+  **quick cut** copies the streams (instant, no quality loss, but a video may start a little early,
+  at the previous keyframe).
+- **Crop** (images and video): opens an editor with a crop box you can move, resize from any
+  corner or edge, or redraw, optionally locked to 1:1, 4:3, 3:2, 16:9 or 9:16. Videos are
+  shown as a frame from about one second in. Several files are cropped one after another.
+- **Documents**, with nothing extra to install:
+  - **PDF** → PNG / JPG (one image per page; several pages go into a `name (pages)` folder) using
+    PDFium (the PDF engine in Chrome), and → TXT using PdfPig (with Tesseract reading scanned
+    pages that have no embedded text when installed)
+  - **Pages** (single unlocked PDFs): opens a page grid to drag pages into a new order, rotate or
+    delete them, extract selected pages (`name (pages).pdf`), or split into separate PDFs (one per
+    page or every N pages, in a `name (split)` folder) using the bundled qpdf. Your original file
+    is never changed.
+  - **Protect** (PDFs and any document that converts to PDF): encrypts with a password (AES-256)
+    using the bundled qpdf and saves `name (protected).pdf`. For non-PDF documents, converts to
+    PDF first in a temporary folder and leaves your original untouched.
+  - **Unlock** (password-protected PDFs): saves an unlocked copy as `name (unlocked).pdf` using
+    qpdf. Locked PDFs show only Unlock on the wheel.
+  - **Markdown** → PDF or HTML, **HTML** → PDF, **TXT** → PDF, laid out by Edge (WebView2), on
+    A4 or US Letter depending on your region
+- **Documents through Microsoft Office or LibreOffice**, when installed (otherwise these buttons
+  don't appear):
+  - **Documents** (DOCX / DOC / RTF / ODT) → PDF, DOCX, TXT (Microsoft Word or LibreOffice),
+    plus ODT, RTF, EPUB (LibreOffice)
+  - **Spreadsheets** (XLSX / XLS / ODS / CSV) → PDF (Microsoft Excel or LibreOffice), plus
+    XLSX, ODS, CSV — first sheet only — (LibreOffice)
+  - **Presentations** (PPTX / PPT / ODP) → PDF, PNG / JPG (one picture per slide; several slides
+    go into a `name (slides)` folder) via Microsoft PowerPoint or LibreOffice, plus PPTX, ODP
+    (LibreOffice)
+  - **Visio** (VSD / VSDX), **Publisher** (PUB), **Apple Pages / Numbers / Keynote** → PDF
+    (plus Keynote → PNG / JPG slides) through LibreOffice
+
+  Microsoft Office stays first for everything it already does, and runs invisibly (leaving any
+  open copy alone). LibreOffice (installed, or a portable copy located in Settings) runs
+  headlessly in its own isolated profile, one job at a time, with macros disabled and external
+  links blocked. Password-protected files fail straight away,
+  and a hung job is stopped after 3 minutes.
+- **Text recognition through Tesseract**, when installed (otherwise these buttons don't appear):
+  - **Images** → **TXT**: reads printed text from any picture Circularity can open (including
+    HEIC, WebP, SVG and EXIF-rotated photos), flattening transparency on white and upscaling
+    small pictures before reading.
+  - **Searchable** (unlocked PDFs): adds an invisible, selectable text layer over scanned pages
+    using Tesseract and the bundled qpdf, saving `name (searchable).pdf`. Original page pictures
+    stay untouched, and pages that already have selectable text are left alone.
+  - **PDF → TXT** (scanned or mixed PDFs): keeps existing text pages as they are and reads
+    scanned pages in page order.
+
+  You can pick which of Tesseract's installed languages to use in Settings.
+- **Combine** (two or more images and/or PDFs): one PDF with every page, in the order dropped.
+- **Your own buttons**: tick "Also add this as a button on the wheel" in a Resize or Compress
+  window, and that exact resize or compression becomes a one-click button (named, say,
+  "1920×1080" or "Under 25 MB"). These run straight away, without the window. A compression
+  button only appears for the kind of file it was made for (a video one for videos, and so on).
+
+## Results, undo and watched folders
 
 Results are saved as new copies next to the original (or in a folder you choose in Settings →
 Features): `photo.png`, `photo (resized).jpg`, `photo (cropped).jpg`, `photo (compressed).jpg`,
-`scan (combined).pdf`, `report (edited).pdf`, `report (split)`, `report (protected).pdf`, `report (unlocked).pdf`, `scan (searchable).pdf`, `deck (slides)`, with
+`scan (combined).pdf`, `report (edited).pdf`, `report (split)`,
+`report (protected).pdf`, `report (unlocked).pdf`, `scan (searchable).pdf`, `deck (slides)`, with
 ` (1)`, ` (2)`... if the name is taken. If the chosen folder isn't
 there (an unplugged drive, say), the result goes next to the original instead. The original is never
 touched: the wheel always answers the drag with "Copy", never "Move".
@@ -250,8 +334,6 @@ say) is left alone, and the originals are never touched either way. Watched fold
 undo, so they never replace yours: use **Undo** on the watched folder's notification (or **Undo
 last watched-folder conversion** in the tray menu when notifications have no buttons).
 
-![Converting holiday.jpg to PNG by mistake, then Undo on the notification: the PNG goes to the Recycle Bin](docs/media/undo.gif)
-
 **Watched folders** (Settings → Features) convert new files on their own: pick a folder and what
 to do, like **Convert to JPG** for a Screenshots folder, or one of your resize or compress buttons,
 and every new file that lands there gets it, as if you'd dropped it on that button. It waits until a
@@ -260,19 +342,12 @@ files already there alone, and never converts its own results again, even when t
 same folder. Files the action doesn't suit (a song in a "Convert to JPG" folder) are skipped.
 Subfolders count too if you tick **Subfolders too**, and each folder can be paused.
 
-![A watched Screenshots folder: a new screenshot lands as a PNG, and a JPG of it turns up by itself](docs/media/watched-folder.gif)
-
 If something goes wrong that nothing else caught, Circularity keeps running, saves a crash report
 (`%LOCALAPPDATA%\Circularity\crashes`) and offers, in a notification, to report it. If the error is
 one that ends the program, it starts itself again (unless it had only just started, so a broken start
 can't loop) and offers the report then.
 
-The first time Circularity starts, a short welcome explains the gestures. For everything else there's
-a **tutorial** built in: fourteen chapters, from opening the wheel to every format and tool, your own
-buttons, settings and troubleshooting, with a wheel to try and a practice picture to drag. Both are in
-the tray icon's menu under **Help** and in Settings → **Help**.
-
-### Settings
+## Every setting
 
 ![The wheel in different accent colours, dark and light](docs/media/appearance.gif)
 
@@ -312,9 +387,51 @@ Settings is live: hover and click it, and switch it between image, video, audio 
 Changes apply live, with a preview, and are saved to `%APPDATA%\Circularity\settings.json` (or
 `Data\settings.json` in portable mode).
 
+## Why some limits exist
+
+- **HEIC**: Windows' HEIF encoder needs Microsoft's HEVC extension. Without it there's no HEIC button, and
+  resizing or cropping a HEIC produces a JPG.
+- **HDR video**: the bundled FFmpeg has no HDR-to-SDR tone mapping.
+- **PDF → DOCX**: Word can do it, but first shows a "Word will now convert your PDF" prompt that an
+  invisible Word can't answer. Silencing it means changing a Word option.
+- **Markdown/HTML/TXT → PDF** needs the WebView2 runtime. It's part of Windows 11 and most up-to-date
+  Windows 10 PCs; without it those buttons don't appear.
+- **Windows on Arm** runs the x64 build under emulation. Native Arm64 is planned for 1.0.
+
+## The portable version
+
+The portable version does most things the same way. What's different:
+
+- **Self-contained data**: a `portable.txt` file beside `Circularity.exe` keeps settings, logs,
+  crash reports, WebView2 data and the LibreOffice profile inside a `Data` folder next to the app
+  (Scoop persists `Data` across updates). Delete `portable.txt` to use the normal per-user folders
+  instead.
+- **No registry or Explorer hooks**: there is no right-click **Convert with Circularity** /
+  **Send to** menu entry and no **Start at sign-in** toggle.
+- **Plain notifications**: finished notifications are tray balloons without Open, Open folder or
+  Undo buttons; clicking one shows the result in File Explorer, and **Undo** lives in the tray menu
+  (including **Undo last watched-folder conversion** after a watched folder runs).
+- **Manual updates**: **Check for updates…** still checks GitHub and links to the release page to
+  download the new portable zip (or run `scoop update circularity` if installed with Scoop).
+
+## How the counts work
+
+The daily count goes to a small Cloudflare Worker whose code is in [`server/usage`](server/usage). It
+keeps one row per ID per day (the day comes from the server's clock) and deletes rows after 90
+days. The Worker never reads or stores your IP address, though Cloudflare, which runs it, sees the
+address the way any website's host does. The only thing it shows is the totals (people today, this
+week, this month, and which versions), which help me see whether anyone's using this.
+
+Downloads from the website, Scoop and the in-app updater go through
+`dl.circularity.atharvgogia.in`, a Cloudflare Worker (code in [`server/downloads`](server/downloads))
+that sends you on to the file on GitHub and counts the download. It keeps the channel, version,
+file, country and whether the request looked like a bot, and nothing else: no IP address, browser
+details or identifier. The file itself always comes from GitHub, unchanged. If the Worker is
+unreachable, the updater downloads from GitHub directly.
+
 ## Build the installer
 
-One command builds everything users need, with .NET and FFmpeg included:
+One command builds everything users need, with .NET, FFmpeg and qpdf included:
 
 ```bash
 powershell -ExecutionPolicy Bypass -File build\build.ps1
@@ -324,8 +441,8 @@ It produces, in `artifacts\`:
 
 | Output | What it is | Size |
 | --- | --- | --- |
-| `artifacts\CircularitySetup-x.y.z.exe` | The installer to hand out | ~74 MB |
-| `artifacts\Circularity-x.y.z-portable.zip` | Portable zip (includes `portable.txt` so all data stays in `Data\` beside the exe) | ~90 MB |
+| `artifacts\CircularitySetup-x.y.z.exe` | The installer to hand out | ~76 MB |
+| `artifacts\Circularity-x.y.z-portable.zip` | Portable zip (includes `portable.txt` so all data stays in `Data\` beside the exe) | ~102 MB |
 | `artifacts\Circularity\Circularity.exe` | The self-contained app folder packed into both the installer and the portable zip | ~250 MB folder |
 
 The installer:
@@ -336,9 +453,6 @@ The installer:
   on files' right-click menu (on by default), starting at sign-in, and a desktop shortcut
 - installs Microsoft's WebView2 only on the rare PC that doesn't have it (Windows 11 always does)
 - appears in **Settings → Apps** with a normal uninstaller, which also removes the sign-in entry
-
-It isn't code-signed, so Windows SmartScreen shows "Windows protected your PC" the first time;
-users click **More info → Run anyway**.
 
 One-time setup for building it:
 
@@ -389,7 +503,7 @@ A tray icon appears with a "Circularity is running" notification. Right-click it
 ## Test it
 
 Unit tests cover settings, paths, gesture app rules, button ordering, wheel styles, undo records
-and update URL checks (224 tests):
+and update URL checks (388 tests):
 
 ```bash
 dotnet test src/Circularity.UnitTests
@@ -397,7 +511,7 @@ dotnet test src/Circularity.UnitTests
 
 A console smoke harness generates sample video, audio and image files with FFmpeg, runs every
 supported conversion, resize, crop and compression through the real queue, and checks the outputs
-decode cleanly, have the right pixel sizes, and fit under the requested file size (125 checks). It
+decode cleanly, have the right pixel sizes, and fit under the requested file size (182 checks). It
 also checks naming, unsupported formats, batches, progress and cancellation:
 
 ```bash
@@ -451,29 +565,6 @@ click arrives, then that unregistering leaves nothing in the registry.
 whatever was there before.
 
 Everything the hooks decide is written to `%LOCALAPPDATA%\Circularity\log.txt`.
-
-## Known limits
-
-These are the rough edges I know about. Some come from how Windows works; the rest I'd like to
-smooth out over time.
-
-- The drag gestures work in File Explorer, on the desktop, and in Edge, Chrome, Firefox, Brave,
-  Opera, Vivaldi, Outlook and Thunderbird by default. To add an app or switch to **In every app
-  except these**, open **Settings → General → Apps**. If a gesture was ignored, you can add the app
-  from **Recently ignored** there. Gestures stay out of the way while an app is full screen.
-- Dragging from an app running as administrator won't drop onto the wheel; Windows blocks
-  drops from elevated apps into normal ones.
-- Saving as HEIC needs Microsoft's HEVC extension (Windows' HEIF encoder uses it). On PCs without it
-  there's no HEIC button, and resizing or cropping a HEIC produces a JPG. Reading HEIC and AVIF
-  without Microsoft's image extensions goes through FFmpeg, which takes a moment longer.
-- iPhone videos filmed in HDR can come out with paler colours when converted, since the bundled
-  FFmpeg has no HDR-to-SDR tone mapping.
-- Animated GIFs are edited as their first frame only.
-- PDF → DOCX isn't offered. Word can do it, but first shows a "Word will now convert your PDF"
-  prompt that an invisible Word can't answer. Silencing it means changing a Word option.
-- Markdown/HTML/TXT → PDF needs the WebView2 runtime. It's part of Windows 11 and most up-to-date
-  Windows 10 PCs; without it those buttons don't appear.
-- Text recognition (via optional Tesseract) works best on printed text; handwriting isn't read well.
 
 ## How it's put together
 
@@ -547,60 +638,17 @@ Releases are built and published by hand. CI only builds and tests each push.
    SHA-256 of the portable zip from `Get-FileHash artifacts\Circularity-x.y.z-portable.zip -Algorithm SHA256`.
    Keep the file names as they are: the download gateway only serves `CircularitySetup-x.y.z.exe`
    and `Circularity-x.y.z-portable.zip`.
-5. Commit and push, then publish both the installer and the portable zip, tagged `vx.y.z`:
-   `gh release create vx.y.z artifacts\CircularitySetup-x.y.z.exe artifacts\Circularity-x.y.z-portable.zip --title "Circularity x.y.z" --notes-file docs/releases/x.y.z.md --target <full commit SHA>`
+5. Copy the installer to `artifacts\CircularitySetup-x.y.z-winget.exe`. It's the same file; winget's manifest
+   points at this copy, so GitHub's download count for it is the winget count.
+6. Commit and push, then publish all three files, tagged `vx.y.z`:
+   `gh release create vx.y.z artifacts\CircularitySetup-x.y.z.exe artifacts\CircularitySetup-x.y.z-winget.exe artifacts\Circularity-x.y.z-portable.zip --title "Circularity x.y.z" --notes-file docs/releases/x.y.z.md --target <full commit SHA>`
 
 Whatever is written in the release's description is shown in the update window as "what's new".
 The repository has to be public for the updater to see releases.
 
-## Privacy
+## Bundled software and its licences
 
-Your files never leave your PC — including pictures and scanned PDFs read with optional Tesseract
-text recognition, which runs entirely locally. Circularity goes online for at most two things, both in
-**Settings → Features**:
-
-- **Checking for updates** (on for new installs; if you had Circularity before, it stays the way
-  you had it): it asks GitHub for the latest release, at the interval you choose.
-- **A daily count of how many people use it** (on for new installs, and the welcome screen says so and
-  lets you untick it before anything is sent; if you had Circularity before, it asks you once and stays
-  off unless you say yes): at most once a day, it sends a random ID made when the count came on, and the
-  version number, like `{"id": "3f2b…", "version": "x.y.z"}`. Nothing else: no files, file names,
-  folder paths, or account or computer names. The ID isn't tied to you; turning the count off
-  deletes it, and turning it back on makes a new one.
-
-The count goes to a small Cloudflare Worker whose code is in [`server/usage`](server/usage). It
-keeps one row per ID per day (the day comes from the server's clock) and deletes rows after 90
-days. The Worker never reads or stores your IP address, though Cloudflare, which runs it, sees the
-address the way any website's host does. The only thing it shows is the totals (people today, this
-week, this month, and which versions), which I use to know whether anyone's actually using this.
-If you leave it on, thank you!
-
-Downloads from the website, Scoop and the in-app updater go through
-`dl.circularity.atharvgogia.in`, a Cloudflare Worker (code in [`server/downloads`](server/downloads))
-that sends you on to the file on GitHub and counts the download. It keeps the channel, version,
-file, country and whether the request looked like a bot, and nothing else: no IP address, browser
-details or identifier. The file itself always comes from GitHub, unchanged. If the Worker is
-unreachable, the updater downloads from GitHub directly.
-
-## Feedback
-
-Circularity is still young, and it gets better every time someone tells me what tripped them up.
-If something doesn't work, use **Help → Report a bug** in the tray menu (it fills in the technical
-details for you), or [open an issue](https://github.com/AtharvGogia/Circularity-for-Windows/issues).
-Ideas and "it would be nice if…" are just as welcome as bugs.
-
-## Licence
-
-Circularity is open source under the [MIT licence](LICENSE): © 2026 Atharv Gogia. Use it, change it
-and share it however you like.
-
-One small request, not a condition: if you publish your own version, please give it its own name and
-logo, so people can tell the two apart. The name can still have "Circularity" in it, with something
-added. For the logo, try a different design rather than just a new colour, since the app already
-recolours its own icon to match your accent colour.
-
-The installer
-bundles third-party components under their own licences (FFmpeg under the LGPL, and others);
+The installer bundles third-party components under their own licences (FFmpeg under the LGPL, and others);
 they're listed in `build/installer/THIRD-PARTY-NOTICES.txt` and ship in the app's `licenses` folder.
 
 Everything bundled was chosen so that Circularity itself can stay under the MIT licence:
@@ -618,5 +666,3 @@ Everything bundled was chosen so that Circularity itself can stay under the MIT 
   of licences (FreeType, for instance), it's used under the non-GPL one.
 - **PDFsharp** was deliberately not used: from version 6.5 it's AGPL, which would require
   Circularity to be released under the AGPL instead of MIT.
-
-Thanks for reading, and for trying Circularity. — Atharv
