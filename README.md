@@ -638,10 +638,10 @@ Releases are built and published by hand. CI only builds and tests each push.
    SHA-256 of the portable zip from `Get-FileHash artifacts\Circularity-x.y.z-portable.zip -Algorithm SHA256`.
    Keep the file names as they are: the download gateway only serves `CircularitySetup-x.y.z.exe`
    and `Circularity-x.y.z-portable.zip`.
-5. Copy the installer to `artifacts\CircularitySetup-x.y.z-winget.exe`. It's the same file; winget's manifest
+5. Copy the installer to `artifacts\winget-CircularitySetup-x.y.z.exe`. It's the same file; winget's manifest
    points at this copy, so GitHub's download count for it is the winget count.
 6. Commit and push, then publish all three files, tagged `vx.y.z`:
-   `gh release create vx.y.z artifacts\CircularitySetup-x.y.z.exe artifacts\CircularitySetup-x.y.z-winget.exe artifacts\Circularity-x.y.z-portable.zip --title "Circularity x.y.z" --notes-file docs/releases/x.y.z.md --target <full commit SHA>`
+   `gh release create vx.y.z artifacts\CircularitySetup-x.y.z.exe artifacts\winget-CircularitySetup-x.y.z.exe artifacts\Circularity-x.y.z-portable.zip --title "Circularity x.y.z" --notes-file docs/releases/x.y.z.md --target <full commit SHA>`
 
 Whatever is written in the release's description is shown in the update window as "what's new".
 The repository has to be public for the updater to see releases.

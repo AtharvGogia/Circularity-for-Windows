@@ -13,11 +13,12 @@ These apply to every agent working in this repo (Claude, Codex/GPT, Gemini, Open
 ## Releases: winget gets its own file
 - Downloads are counted by the gateway in `server/downloads`; the website, Scoop and the updater go
   through it. winget can't (its validation flags redirect URLs), so every release also attaches
-  `CircularitySetup-x.y.z-winget.exe`, a byte-for-byte copy of the installer with the same SHA256.
-- The winget manifest's `InstallerUrl` is that `-winget.exe` file's direct GitHub release URL, never
+  `winget-CircularitySetup-x.y.z.exe`, a byte-for-byte copy of the installer with the same SHA256.
+- The winget manifest's `InstallerUrl` is that `winget-` file's direct GitHub release URL, never
   a gateway or `latest` URL. GitHub's download count for it is the winget count.
+- Its name must not start with `CircularitySetup-`, or the updater in 0.7.0 and older downloads it.
 - Keep the other asset names exactly `CircularitySetup-x.y.z.exe` and
-  `Circularity-x.y.z-portable.zip`, and make sure the updater and the site ignore the `-winget.exe`
+  `Circularity-x.y.z-portable.zip`, and make sure the updater and the site ignore the `winget-`
   file. Ask before opening or changing a winget-pkgs PR.
 
 See `CLAUDE.md` for the build, test and full release rules.
