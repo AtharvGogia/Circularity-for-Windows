@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -18,15 +19,18 @@ namespace Circularity.Engine;
 /// </summary>
 internal sealed class PdfiumDocument : IDisposable
 {
+    private readonly record struct PasswordCacheEntry(long Length, long LastWriteUtcTicks, bool NeedsPassword);
+
     private static readonly object Gate = new();
+    private static readonly ConcurrentDictionary<string, PasswordCacheEntry> PasswordCache = new(StringComparer.OrdinalIgnoreCase);
     private static bool _initialized;
 
     private IntPtr _document;
 
     private PdfiumDocument(IntPtr document) => _document = document;
 
-    /// <summary>Opens a PDF, or throws with a readable reason (password-protected, damaged...).</summary>
-    public static PdfiumDocument Open(string path)
+    /// <summary>Opens a PDF (with an optional password), or throws with a readable reason (password-protected, damaged...).</summary>
+    public static PdfiumDocument Open(string path, string? password = null)
     {
         lock (Gate)
         {
@@ -35,20 +39,81 @@ internal sealed class PdfiumDocument : IDisposable
                 FPDF_InitLibrary();
                 _initialized = true;
             }
-            IntPtr document = FPDF_LoadDocument(Utf8(path), null);
+            IntPtr document = FPDF_LoadDocument(Utf8(path), password == null ? null : Utf8(password));
             if (document == IntPtr.Zero)
             {
                 throw new InvalidOperationException(FPDF_GetLastError() switch
                 {
                     FPDF_ERR_FILE => "The PDF couldn't be opened.",
                     FPDF_ERR_FORMAT => "The PDF is damaged or isn't really a PDF.",
-                    FPDF_ERR_PASSWORD => "The PDF is password-protected.",
+                    FPDF_ERR_PASSWORD => password == null
+                        ? "This PDF is password-protected. Use Unlock first."
+                        : "That isn't the right password for this PDF.",
                     FPDF_ERR_SECURITY => "The PDF uses a kind of protection that isn't supported.",
                     _ => "The PDF couldn't be read.",
                 });
             }
             return new PdfiumDocument(document);
         }
+    }
+
+    /// <summary>
+    /// Fast, cached check for whether a PDF requires a password to open. PDFs with only an owner
+    /// password open without one and count as not locked. Missing or unreadable files return false.
+    /// </summary>
+    public static bool NeedsPassword(string path)
+    {
+        if (Formats.NormalizedExtension(path) != "pdf")
+            return false;
+
+        string fullPath;
+        long length;
+        long lastWriteTicks;
+        try
+        {
+            fullPath = Path.GetFullPath(path);
+            var info = new FileInfo(fullPath);
+            if (!info.Exists)
+                return false;
+            length = info.Length;
+            lastWriteTicks = info.LastWriteTimeUtc.Ticks;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            return false;
+        }
+
+        if (PasswordCache.TryGetValue(fullPath, out var cached)
+            && cached.Length == length
+            && cached.LastWriteUtcTicks == lastWriteTicks)
+        {
+            return cached.NeedsPassword;
+        }
+
+        bool needsPassword;
+        lock (Gate)
+        {
+            if (!_initialized)
+            {
+                FPDF_InitLibrary();
+                _initialized = true;
+            }
+            IntPtr document = FPDF_LoadDocument(Utf8(fullPath), null);
+            if (document != IntPtr.Zero)
+            {
+                FPDF_CloseDocument(document);
+                needsPassword = false;
+            }
+            else
+            {
+                needsPassword = FPDF_GetLastError() == FPDF_ERR_PASSWORD;
+            }
+        }
+
+        if (PasswordCache.Count >= 512)
+            PasswordCache.Clear();
+        PasswordCache[fullPath] = new PasswordCacheEntry(length, lastWriteTicks, needsPassword);
+        return needsPassword;
     }
 
     public int PageCount
@@ -62,9 +127,10 @@ internal sealed class PdfiumDocument : IDisposable
 
     /// <summary>
     /// Renders one page (0-based) on white, <paramref name="scale"/> times its natural size at 96 dpi,
-    /// with its longest side kept within <paramref name="maxSide"/> pixels.
+    /// with its longest side kept within <paramref name="maxSide"/> pixels (and scaled up to at least
+    /// <paramref name="minLongestSide"/> pixels when set, e.g. for presentation slides).
     /// </summary>
-    public BitmapSource RenderPage(int index, double scale, int maxSide)
+    public BitmapSource RenderPage(int index, double scale, int maxSide, int minLongestSide = 0)
     {
         lock (Gate)
         {
@@ -76,7 +142,12 @@ internal sealed class PdfiumDocument : IDisposable
                 // Page sizes are in points (1/72 inch) and already account for the page's rotation.
                 double width = FPDF_GetPageWidthF(page) * 96 / 72 * scale;
                 double height = FPDF_GetPageHeightF(page) * 96 / 72 * scale;
-                double fit = Math.Min(1, maxSide / Math.Max(width, height));
+                double longest = Math.Max(width, height);
+                double fit = 1;
+                if (minLongestSide > 0 && longest > 0 && longest < minLongestSide)
+                    fit = minLongestSide / longest;
+                else if (longest > maxSide)
+                    fit = maxSide / longest;
                 int w = Math.Max(1, (int)Math.Round(width * fit)), h = Math.Max(1, (int)Math.Round(height * fit));
 
                 IntPtr bitmap = FPDFBitmap_Create(w, h, 0);
@@ -102,6 +173,69 @@ internal sealed class PdfiumDocument : IDisposable
                 FPDF_ClosePage(page);
             }
         }
+    }
+
+    /// <summary>
+    /// Renders one page (0-based) on white at <paramref name="targetDpi"/>, lowering the DPI if needed
+    /// so the longest side stays within <paramref name="maxSide"/> pixels. Returns both the bitmap and
+    /// the DPI it was actually rendered at, so Tesseract's invisible text layer matches the page size.
+    /// </summary>
+    public (BitmapSource Image, int EffectiveDpi) RenderPageAtDpi(int index, int targetDpi, int maxSide)
+    {
+        lock (Gate)
+        {
+            IntPtr page = FPDF_LoadPage(Handle, index);
+            if (page == IntPtr.Zero)
+                throw new InvalidOperationException($"Page {index + 1} of the PDF couldn't be read.");
+            try
+            {
+                double widthPt = FPDF_GetPageWidthF(page);
+                double heightPt = FPDF_GetPageHeightF(page);
+                var (w, h, effectiveDpi) = ComputeDpiRenderSize(widthPt, heightPt, targetDpi, maxSide);
+
+                IntPtr bitmap = FPDFBitmap_Create(w, h, 0);
+                if (bitmap == IntPtr.Zero)
+                    throw new OutOfMemoryException($"Page {index + 1} is too large to render.");
+                try
+                {
+                    FPDFBitmap_FillRect(bitmap, 0, 0, w, h, 0xFFFFFFFF);
+                    FPDF_RenderPageBitmap(bitmap, page, 0, 0, w, h, 0, FPDF_ANNOT);
+                    var image = BitmapSource.Create(w, h, effectiveDpi, effectiveDpi, PixelFormats.Bgr32, null,
+                        FPDFBitmap_GetBuffer(bitmap), FPDFBitmap_GetStride(bitmap) * h, FPDFBitmap_GetStride(bitmap));
+                    image.Freeze();
+                    return (image, effectiveDpi);
+                }
+                finally
+                {
+                    FPDFBitmap_Destroy(bitmap);
+                }
+            }
+            finally
+            {
+                FPDF_ClosePage(page);
+            }
+        }
+    }
+
+    /// <summary>Computes pixel dimensions and effective DPI for a page of <paramref name="widthPt"/> × <paramref name="heightPt"/> points.</summary>
+    internal static (int Width, int Height, int EffectiveDpi) ComputeDpiRenderSize(
+        double widthPt, double heightPt, int targetDpi, int maxSide)
+    {
+        double longestPt = Math.Max(widthPt, heightPt);
+        int dpi = targetDpi;
+        if (longestPt > 0 && longestPt * targetDpi / 72.0 > maxSide)
+            dpi = Math.Max(70, (int)Math.Floor(maxSide * 72.0 / longestPt));
+
+        double rawW = widthPt * dpi / 72.0;
+        double rawH = heightPt * dpi / 72.0;
+        double longestPx = Math.Max(rawW, rawH);
+        if (longestPx > maxSide && longestPx > 0)
+        {
+            double shrink = maxSide / longestPx;
+            rawW *= shrink;
+            rawH *= shrink;
+        }
+        return (Math.Max(1, (int)Math.Round(rawW)), Math.Max(1, (int)Math.Round(rawH)), dpi);
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -8,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
+using UglyToad.PdfPig.Exceptions;
 using UglyToad.PdfPig.Writer;
 using PdfPigDocument = UglyToad.PdfPig.PdfDocument;
 
@@ -30,6 +32,10 @@ internal sealed class PdfConverter : IConverter
 
     /// <summary>Huge pages (posters, maps) are scaled down to this many pixels on their longest side.</summary>
     private const int MaxRenderSide = 10000;
+
+    private readonly OcrConverter? _ocr;
+
+    public PdfConverter(OcrConverter? ocr = null) => _ocr = ocr;
 
     public bool CanHandle(string inputPath, Operation operation)
     {
@@ -55,7 +61,7 @@ internal sealed class PdfConverter : IConverter
                 return await RenderPagesAsync(inputPath, convert.Target, outputPath, progress, cancellationToken);
 
             case ConvertTo { Target: "txt" }:
-                await Task.Run(() => File.WriteAllText(outputPath, ExtractText(inputPath), new UTF8Encoding(false)), cancellationToken);
+                await ExtractTextAsync(inputPath, outputPath, progress, cancellationToken);
                 break;
 
             case ConvertTo { Target: "pdf" }:
@@ -80,11 +86,23 @@ internal sealed class PdfConverter : IConverter
     /// <summary>
     /// One page becomes "report.png" in the reserved spot. Several pages go into a folder
     /// "report (pages)" as "page 01.png", "page 02.png"..., replacing the placeholder file.
+    /// Also reused by <see cref="SlidesConverter"/> with its own naming, folder suffix and slide scale.
     /// </summary>
-    private static Task<string> RenderPagesAsync(string inputPath, string target, string outputPath, IProgress<double> progress, CancellationToken cancellationToken) =>
+    internal static Task<string> RenderPagesAsync(
+        string pdfPath,
+        string target,
+        string outputPath,
+        IProgress<double> progress,
+        CancellationToken cancellationToken,
+        string? namingPath = null,
+        string folderSuffix = "pages",
+        string fileWord = "page",
+        double scale = RenderScale,
+        int maxSide = MaxRenderSide,
+        int minLongestSide = 0) =>
         Task.Run(() =>
         {
-            using var pdf = PdfiumDocument.Open(inputPath);
+            using var pdf = PdfiumDocument.Open(pdfPath);
             int count = pdf.PageCount;
 
             string? folder = null;
@@ -92,7 +110,7 @@ internal sealed class PdfConverter : IConverter
             {
                 File.Delete(outputPath);
                 OutputPaths.Forget(outputPath);
-                folder = OutputPaths.ReserveFolder(inputPath, "pages");
+                folder = OutputPaths.ReserveFolder(namingPath ?? pdfPath, folderSuffix);
             }
 
             try
@@ -101,10 +119,10 @@ internal sealed class PdfConverter : IConverter
                 for (int i = 0; i < count; i++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    string pagePath = folder == null ? outputPath : Path.Combine(folder, $"page {(i + 1).ToString().PadLeft(digits, '0')}.{target}");
+                    string pagePath = folder == null ? outputPath : Path.Combine(folder, $"{fileWord} {(i + 1).ToString().PadLeft(digits, '0')}.{target}");
 
                     BitmapEncoder encoder = target == "jpg" ? new JpegBitmapEncoder { QualityLevel = 92 } : new PngBitmapEncoder();
-                    encoder.Frames.Add(BitmapFrame.Create(pdf.RenderPage(i, RenderScale, MaxRenderSide)));
+                    encoder.Frames.Add(BitmapFrame.Create(pdf.RenderPage(i, scale, maxSide, minLongestSide)));
                     using (var output = File.Create(pagePath))
                         encoder.Save(output);
 
@@ -114,7 +132,10 @@ internal sealed class PdfConverter : IConverter
             catch
             {
                 if (folder != null)
+                {
                     TryDeleteFolder(folder);
+                    OutputPaths.Forget(folder);
+                }
                 throw;
             }
             return folder ?? outputPath;
@@ -182,12 +203,64 @@ internal sealed class PdfConverter : IConverter
         return total / (pa.Length * 0.75);
     }
 
-    private static string ExtractText(string inputPath)
+    private async Task ExtractTextAsync(string inputPath, string outputPath, IProgress<double> progress, CancellationToken cancellationToken)
     {
-        using var document = PdfPigDocument.Open(inputPath);
-        // Reading order rather than raw drawing order, so columns and paragraphs come out readable.
-        return string.Join(Environment.NewLine + Environment.NewLine,
-            document.GetPages().Select(page => ContentOrderTextExtractor.GetText(page).Trim()));
+        var (pageTexts, scannedPages) = await Task.Run(() => ExtractEmbeddedText(inputPath, cancellationToken), cancellationToken);
+
+        if (scannedPages.Count > 0)
+        {
+            if (_ocr?.IsAvailable == true)
+            {
+                var recognized = await _ocr.RecognizePdfPagesAsync(inputPath, scannedPages, pageTexts.Length, progress, cancellationToken);
+                foreach (var (pageIndex, text) in recognized)
+                {
+                    // Nothing recognised: keep whatever little the page had, such as its number.
+                    if (text.Length > 0)
+                        pageTexts[pageIndex] = text;
+                }
+            }
+            else if (scannedPages.Count == pageTexts.Length)
+            {
+                throw new InvalidOperationException(
+                    "This PDF is a scan, so there's no text to copy. Text recognition can read it: see Settings > Features > Extras.");
+            }
+        }
+
+        var nonEmpty = pageTexts
+            .Select(OcrConverter.CleanUpText)
+            .Where(t => t.Length > 0)
+            .ToList();
+
+        if (nonEmpty.Count == 0 && pageTexts.Length > 0)
+            throw new InvalidOperationException("No text was found in this PDF.");
+
+        string result = string.Join("\r\n\r\n", nonEmpty);
+        await File.WriteAllTextAsync(outputPath, result, new UTF8Encoding(false), cancellationToken);
+    }
+
+    private static (string[] PageTexts, List<int> ScannedPages) ExtractEmbeddedText(string inputPath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var document = PdfPigDocument.Open(inputPath);
+            int count = document.NumberOfPages;
+            var texts = new string[count];
+            var scanned = new List<int>();
+            for (int i = 0; i < count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                // Reading order rather than raw drawing order, so columns and paragraphs come out readable.
+                string text = ContentOrderTextExtractor.GetText(document.GetPage(i + 1)).Trim();
+                texts[i] = text;
+                if (!OcrConverter.HasReadableText(text))
+                    scanned.Add(i);
+            }
+            return (texts, scanned);
+        }
+        catch (PdfDocumentEncryptedException)
+        {
+            throw new InvalidOperationException("This PDF is password-protected. Use Unlock first.");
+        }
     }
 
     /// <summary>Appends every PDF's pages and one page per image, in order, then saves.</summary>
@@ -204,7 +277,15 @@ internal sealed class PdfConverter : IConverter
                 string file = files[i];
                 if (Formats.NormalizedExtension(file) == "pdf")
                 {
-                    var source = PdfPigDocument.Open(file);
+                    PdfPigDocument source;
+                    try
+                    {
+                        source = PdfPigDocument.Open(file);
+                    }
+                    catch (PdfDocumentEncryptedException)
+                    {
+                        throw new InvalidOperationException("This PDF is password-protected. Use Unlock first.");
+                    }
                     sources.Add(source);
                     for (int page = 1; page <= source.NumberOfPages; page++)
                     {

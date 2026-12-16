@@ -34,6 +34,18 @@ PdfPig
   Licence: Apache License 2.0 (licenses\PdfPig-Apache-2.0.txt)
   https://github.com/UglyToad/PdfPig
 
+qpdf (qpdf\qpdf.exe, qpdf\qpdf30.dll), used to password-protect and unlock PDFs
+  Licence: Apache License 2.0 (licenses\qpdf-Apache-2.0.txt)
+  https://qpdf.sourceforge.io
+  Copyright (c) 2005-2021 Jay Berkenbilt; Copyright (c) 2022-2026 Jay Berkenbilt and Manfred Holger.
+  The bundled Windows build includes:
+    OpenSSL                   Apache License 2.0      https://www.openssl.org
+    libjpeg-turbo             IJG licence and BSD 3-Clause (licenses\PDFium-libjpeg_turbo-ijg.txt,
+                              licenses\PDFium-libjpeg_turbo-md.txt)
+                                                      https://libjpeg-turbo.org
+    zlib                      zlib licence (licenses\zlib-LICENSE.txt)
+                                                      https://zlib.net
+
 PDFium (pdfium.dll), used to turn PDF pages into images
   Licence: BSD 3-Clause and Apache License 2.0 (licenses\PDFium-pdfium.txt)
   https://pdfium.googlesource.com/pdfium

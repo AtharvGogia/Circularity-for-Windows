@@ -9,15 +9,15 @@ namespace Circularity;
 // Public only because the unit tests take it as a theory parameter.
 public enum FileKind { Image, Video, Audio, Document, Mixed, Unknown }
 
-internal enum WheelActionKind { Convert, Resize, Crop, Compress, Trim, Combine, Preset, More }
+internal enum WheelActionKind { Convert, Resize, Crop, Compress, Trim, Combine, Protect, Unlock, Pages, Searchable, Preset, More }
 
 /// <summary>One button on the wheel. <paramref name="Preset"/> is set for a saved resize or compress.</summary>
 internal sealed record WheelAction(WheelActionKind Kind, string Label, string Glyph, string? Target = null, Preset? Preset = null)
 {
     public bool IsTool => Kind is not (WheelActionKind.Convert or WheelActionKind.More);
 
-    /// <summary>Asks for something (a size, a crop) before it runs, rather than running straight away.</summary>
-    public bool OpensDialog => Kind is WheelActionKind.Resize or WheelActionKind.Crop or WheelActionKind.Compress or WheelActionKind.Trim;
+    /// <summary>Asks for something (a size, a crop, a password) before it runs, rather than running straight away.</summary>
+    public bool OpensDialog => Kind is WheelActionKind.Resize or WheelActionKind.Crop or WheelActionKind.Compress or WheelActionKind.Trim or WheelActionKind.Protect or WheelActionKind.Unlock or WheelActionKind.Pages;
 
     /// <summary>Stays the same across versions and files, for remembering the user's order: "png", "resize", "preset:1a2b3c4d".</summary>
     public string Id => Kind switch
@@ -45,6 +45,10 @@ internal static class Glyphs
     public const string Cancel = "";
     public const string More = "";
     public const string Trim = ""; // scissors
+    public const string Protect = "\uE72E"; // lock
+    public const string Unlock = "\uE785"; // unlock
+    public const string Pages = "\uE8C8"; // overlapping pages
+    public const string Searchable = "\uE721"; // magnifying glass
 }
 
 /// <summary>Which buttons the wheel offers for a set of dropped files.</summary>
@@ -56,32 +60,44 @@ internal static class Formats
     // the ring and the later ones go behind "More".
     // HEIC needs Windows' HEIF and HEVC extensions to write, and AVIF FFmpeg's libaom; they're only
     // offered where that works (see ImageConverter.CanHandle).
-    private static readonly string[] ImageTargets = { "png", "jpg", "webp", "pdf", "gif", "avif", "heic", "bmp", "tiff" };
+    private static readonly string[] ImageTargets = { "png", "jpg", "webp", "pdf", "gif", "avif", "heic", "txt", "bmp", "tiff" };
     private static readonly string[] VideoTargets = { "mp4", "webm", "mov", "gif", "mp3" };
     private static readonly string[] AudioTargets = { "mp3", "wav", "flac", "ogg", "m4a" };
     private static readonly Dictionary<string, string[]> DocumentTargets = new()
     {
         ["pdf"] = new[] { "png", "jpg", "txt" },
-        ["docx"] = new[] { "pdf", "txt" },
-        ["doc"] = new[] { "pdf", "docx", "txt" },
-        ["rtf"] = new[] { "pdf", "docx", "txt" },
-        ["odt"] = new[] { "pdf", "docx", "txt" },
+        ["docx"] = new[] { "pdf", "txt", "odt", "rtf", "epub" },
+        ["doc"] = new[] { "pdf", "docx", "txt", "odt", "rtf", "epub" },
+        ["rtf"] = new[] { "pdf", "docx", "txt", "odt", "epub" },
+        ["odt"] = new[] { "pdf", "docx", "txt", "rtf", "epub" },
         ["md"] = new[] { "pdf", "html" },
         ["html"] = new[] { "pdf" },
         ["txt"] = new[] { "pdf" },
-        ["xlsx"] = new[] { "pdf" },
-        ["xls"] = new[] { "pdf" },
-        ["ods"] = new[] { "pdf" },
-        ["csv"] = new[] { "pdf" },
-        ["pptx"] = new[] { "pdf" },
-        ["ppt"] = new[] { "pdf" },
-        ["odp"] = new[] { "pdf" },
+        ["xlsx"] = new[] { "pdf", "csv", "ods" },
+        ["xls"] = new[] { "pdf", "xlsx", "csv", "ods" },
+        ["ods"] = new[] { "pdf", "xlsx", "csv" },
+        ["csv"] = new[] { "pdf", "xlsx", "ods" },
+        ["pptx"] = new[] { "pdf", "png", "jpg", "odp" },
+        ["ppt"] = new[] { "pdf", "png", "jpg", "pptx", "odp" },
+        ["odp"] = new[] { "pdf", "png", "jpg", "pptx" },
+        ["vsd"] = new[] { "pdf" },
+        ["vsdx"] = new[] { "pdf" },
+        ["pub"] = new[] { "pdf" },
+        ["pages"] = new[] { "pdf" },
+        ["numbers"] = new[] { "pdf" },
+        ["key"] = new[] { "pdf", "png", "jpg" },
     };
 
-    // Documents only Microsoft Office can open.
+    // Documents either Microsoft Office or LibreOffice can open.
     private static readonly HashSet<string> OfficeExtensions = new()
     {
         "docx", "doc", "rtf", "odt", "xlsx", "xls", "ods", "csv", "pptx", "ppt", "odp",
+    };
+
+    // Extra document types only LibreOffice can open.
+    private static readonly HashSet<string> LibreOfficeOnlyExtensions = new()
+    {
+        "vsd", "vsdx", "pub", "pages", "numbers", "key",
     };
 
     private static readonly WheelAction Resize = new(WheelActionKind.Resize, "Resize", Glyphs.Resize);
@@ -89,6 +105,10 @@ internal static class Formats
     private static readonly WheelAction Compress = new(WheelActionKind.Compress, "Compress", Glyphs.Compress);
     private static readonly WheelAction Trim = new(WheelActionKind.Trim, "Trim", Glyphs.Trim);
     private static readonly WheelAction Combine = new(WheelActionKind.Combine, "Combine", Glyphs.Combine);
+    private static readonly WheelAction Protect = new(WheelActionKind.Protect, "Protect", Glyphs.Protect);
+    private static readonly WheelAction Unlock = new(WheelActionKind.Unlock, "Unlock", Glyphs.Unlock);
+    private static readonly WheelAction Pages = new(WheelActionKind.Pages, "Pages", Glyphs.Pages);
+    private static readonly WheelAction Searchable = new(WheelActionKind.Searchable, "Searchable", Glyphs.Searchable);
 
     // Which tools each kind of file can have; a tool is only offered when an installed converter can
     // actually do it to every file (Compress is for PDFs, not every document).
@@ -97,7 +117,7 @@ internal static class Formats
         [FileKind.Image] = new[] { Resize, Compress, Crop },
         [FileKind.Video] = new[] { Trim, Compress, Resize, Crop },
         [FileKind.Audio] = new[] { Trim },
-        [FileKind.Document] = new[] { Compress },
+        [FileKind.Document] = new[] { Compress, Pages, Protect, Unlock, Searchable },
     };
 
     /// <summary>
@@ -109,6 +129,10 @@ internal static class Formats
         WheelActionKind.Resize => new ResizeTo(new ResizeSpec(ResizeKind.Fit, 100, 100)),
         WheelActionKind.Crop => new CropTo(new PixelRect(0, 0, 1, 1)),
         WheelActionKind.Compress => new CompressTo(new CompressSpec(Quality: 60)),
+        WheelActionKind.Protect => new ProtectPdf("sample"),
+        WheelActionKind.Unlock => new UnlockPdf("sample"),
+        WheelActionKind.Pages => new ArrangePages(new[] { new PageRef(0) }),
+        WheelActionKind.Searchable => new MakeSearchable(),
         _ => new TrimTo(TimeSpan.Zero, TimeSpan.FromSeconds(1), Exact: false),
     };
 
@@ -171,6 +195,12 @@ internal static class Formats
         ["pptx"] = FileKind.Document,
         ["ppt"] = FileKind.Document,
         ["odp"] = FileKind.Document,
+        ["vsd"] = FileKind.Document,
+        ["vsdx"] = FileKind.Document,
+        ["pub"] = FileKind.Document,
+        ["pages"] = FileKind.Document,
+        ["numbers"] = FileKind.Document,
+        ["key"] = FileKind.Document,
     };
 
     /// <summary>Lower-case extension without the dot, with common aliases folded together.</summary>
@@ -204,27 +234,52 @@ internal static class Formats
         var kinds = files.Select(KindOf).Distinct().ToList();
         var exts = files.Select(NormalizedExtension).Distinct().ToList();
 
-        // Formats every file can become, minus "the format they already all are".
-        var common = files
-            .Select(CandidateTargets)
-            .Aggregate((a, b) => a.Intersect(b).ToArray())
-            .Where(t => !(exts.Count == 1 && exts[0] == t))
-            .ToList();
-        var targets = common.Where(t => files.All(f => canHandle(f, new ConvertTo(t))));
-        var actions = targets.Select(ConvertAction).ToList();
+        // A password-protected PDF can only be unlocked (a permissive test stub that answers true to
+        // everything answers true to Protect too, so checking !Protect keeps preview/stub wheels normal).
+        var sampleProtect = SampleOperation(Protect);
+        var sampleUnlock = SampleOperation(Unlock);
+        bool IsLockedPdf(string f) =>
+            NormalizedExtension(f) == "pdf"
+            && canHandle(f, sampleUnlock)
+            && !canHandle(f, sampleProtect);
 
-        // Tools every file supports (resize and crop work on a mix of images and videos). Compress and
-        // Trim mean different things for different kinds, so a mix doesn't get them.
-        var tools = kinds
-            .Select(k => ToolsByKind.TryGetValue(k, out var t) ? t : Array.Empty<WheelAction>())
-            .Aggregate((a, b) => a.Intersect(b).ToArray())
-            .Where(t => kinds.Count == 1 || t.Kind is not (WheelActionKind.Compress or WheelActionKind.Trim))
-            .Where(t => files.All(f => canHandle(f, SampleOperation(t))))
-            .ToArray();
-        actions.AddRange(tools);
+        List<string> common;
+        List<WheelAction> actions;
+        WheelAction[] tools;
+        if (files.All(IsLockedPdf))
+        {
+            common = new List<string>();
+            tools = new[] { Unlock };
+            actions = new List<WheelAction> { Unlock };
+        }
+        else
+        {
+            // Formats every file can become, minus "the format they already all are".
+            common = files
+                .Select(CandidateTargets)
+                .Aggregate((a, b) => a.Intersect(b).ToArray())
+                .Where(t => !(exts.Count == 1 && exts[0] == t))
+                .ToList();
+            var targets = common.Where(t => files.All(f => canHandle(f, new ConvertTo(t))));
+            actions = targets.Select(ConvertAction).ToList();
 
-        if (files.Count > 1 && canHandle(files[0], new CombineIntoPdf(files)))
-            actions.Add(Combine);
+            // Tools every file supports (resize and crop work on a mix of images and videos). Compress and
+            // Trim mean different things for different kinds, so a mix doesn't get them. Unlock is only for
+            // locked PDFs (handled above), and Pages is only for a single unlocked PDF.
+            tools = kinds
+                .Select(k => ToolsByKind.TryGetValue(k, out var t) ? t : Array.Empty<WheelAction>())
+                .Aggregate((a, b) => a.Intersect(b).ToArray())
+                .Where(t => t.Kind != WheelActionKind.Unlock)
+                .Where(t => t.Kind != WheelActionKind.Pages || (files.Count == 1 && NormalizedExtension(files[0]) == "pdf"))
+                .Where(t => t.Kind != WheelActionKind.Searchable || files.All(f => NormalizedExtension(f) == "pdf"))
+                .Where(t => kinds.Count == 1 || t.Kind is not (WheelActionKind.Compress or WheelActionKind.Trim or WheelActionKind.Protect or WheelActionKind.Searchable))
+                .Where(t => files.All(f => canHandle(f, SampleOperation(t))))
+                .ToArray();
+            actions.AddRange(tools);
+
+            if (files.Count > 1 && canHandle(files[0], new CombineIntoPdf(files)))
+                actions.Add(Combine);
+        }
 
         if (settings != null)
         {
@@ -246,13 +301,21 @@ internal static class Formats
                 FileKind.Document => files.Count == 1 ? exts[0].ToUpperInvariant() : $"{files.Count} documents",
                 var kind => files.Count == 1 ? kind.ToString() : $"{files.Count} {kind.ToString().ToLowerInvariant()}s",
             };
-        // Only blame Office when there was something to offer and Office is what's missing for it;
-        // documents that simply share no format (a PDF and a spreadsheet, say) are a different story.
+        // Only blame Office or LibreOffice when there was something to offer and the suite is what's
+        // missing; documents that share no format, or an SSH .key/.pub when LibreOffice is already
+        // available, shouldn't tell the user to install LibreOffice.
         if (actions.Count == 0 && kinds.Count == 1 && kinds[0] == FileKind.Document)
         {
-            label = common.Count == 0 ? "No format in common"
-                : files.Any(f => OfficeExtensions.Contains(NormalizedExtension(f))) ? "Needs Microsoft Office"
-                : "Can't convert these";
+            bool hasLibreOffice = canHandle("probe.vsd", new ConvertTo("pdf"));
+            if (common.Count == 0)
+                label = "No format in common";
+            else if (!hasLibreOffice && files.Any(f => LibreOfficeOnlyExtensions.Contains(NormalizedExtension(f))))
+                label = "Needs LibreOffice";
+            else if (!hasLibreOffice && files.Any(f => OfficeExtensions.Contains(NormalizedExtension(f))
+                && !common.Any(t => canHandle(f, new ConvertTo(t)))))
+                label = "Needs Office or LibreOffice";
+            else
+                label = "Can't convert these";
         }
         return (label, actions.ToArray());
     }
@@ -357,6 +420,7 @@ internal static class Formats
     public static bool Suits(string file, Operation operation, Preset? preset) => operation switch
     {
         ConvertTo convert => Offers(file, convert.Target),
+        ProtectPdf or UnlockPdf or ArrangePages or SplitPages or MakeSearchable => false,
         _ when preset?.Compress != null => preset.CompressesKind == KindOf(file),
         _ => KindOf(file) is FileKind.Image or FileKind.Video,
     };
@@ -407,7 +471,7 @@ internal static class Formats
         "mp4" or "webm" or "mov" => Glyphs.Video,
         "mp3" or "wav" or "flac" or "ogg" or "m4a" => Glyphs.Music,
         "pdf" => Glyphs.Pdf,
-        "docx" or "txt" => Glyphs.Document,
+        "docx" or "txt" or "odt" or "rtf" or "epub" or "xlsx" or "ods" or "csv" or "pptx" or "odp" => Glyphs.Document,
         "html" => Glyphs.Web,
         _ => Glyphs.Photo,
     };

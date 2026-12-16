@@ -103,7 +103,7 @@ internal partial class UpdateWindow : Window
             Log.Write($"Update check failed: {ex.Message}");
             Progress.Visibility = Visibility.Collapsed;
             Heading.Text = "Couldn't check for updates";
-            Detail.Text = ex is HttpRequestException ? "Check your internet connection and try again." : ex.Message;
+            Detail.Text = UpdateChecker.ExplainError(ex);
             ReleasePageButton.Visibility = Visibility.Visible;
         }
     }
@@ -152,7 +152,7 @@ internal partial class UpdateWindow : Window
         {
             Log.Write($"Update failed: {ex.Message}");
             Heading.Text = "The update didn't work";
-            Detail.Text = ex.Message;
+            Detail.Text = UpdateChecker.ExplainError(ex);
             Progress.Visibility = Visibility.Collapsed;
             InstallButton.IsEnabled = true;
         }

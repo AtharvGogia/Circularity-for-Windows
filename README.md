@@ -70,8 +70,9 @@ scoop install circularity
 What's different in the portable version:
 
 - **Self-contained data**: a `portable.txt` file beside `Circularity.exe` keeps settings, logs,
-  crash reports and WebView2 data inside a `Data` folder next to the app (Scoop persists `Data`
-  across updates). Delete `portable.txt` to use the normal per-user folders instead.
+  crash reports, WebView2 data and the LibreOffice profile inside a `Data` folder next to the app
+  (Scoop persists `Data` across updates). Delete `portable.txt` to use the normal per-user folders
+  instead.
 - **No registry or Explorer hooks**: there is no right-click **Convert with Circularity** /
   **Send to** menu entry and no **Start at sign-in** toggle.
 - **Plain notifications**: finished notifications are tray balloons without Open, Open folder or
@@ -103,9 +104,9 @@ A tray app that:
    file has more to offer, the bottom one becomes **More**: resting on it fans the rest out into an
    arc just outside the wheel, which you drop onto the same way. Everyday formats sit at the top and
    on the right; buttons that open a dialog first (Resize, Compress, Crop) always sit to the left of
-   More, on the ring or at the left end of the arc. The arc holds five; past that, a second, wider
-   arc opens around it for up to six more. That's the most the wheel shows: 16 buttons in all, and
-   Settings → Buttons says which ones don't fit. Near the bottom of the screen, where the arc
+   More, on the ring or at the left end of the arc. The arc holds five; past that, a second
+   arc opens around it and the two share the buttons, eleven at most. That's the most the wheel
+   shows: 16 buttons in all, and Settings → Buttons says which ones don't fit. Near the bottom of the screen, where the arc
    wouldn't fit, More moves to the top and the arc opens upwards instead. Whichever button you're
    on, the middle of the wheel says what it does in full ("Convert to WEBP", "Crop…"), so a long
    name shortened on its button is never a guess.
@@ -142,9 +143,10 @@ A tray app that:
    files, opens Settings), so these never start a second copy.
 4. Runs the job in the background:
    - **Images** → PNG, JPG, BMP, GIF, TIFF (Windows Imaging Component), WebP (decoded by Windows,
-     encoded by FFmpeg's libwebp), PDF, **AVIF** (encoded by FFmpeg's libaom, keeping transparency)
-     and **HEIC** (by Windows' own HEIF encoder, so only on PCs with Microsoft's HEVC extension,
-     which many have preinstalled; elsewhere the button doesn't appear). **iPhone HEIC/HEIF photos
+     encoded by FFmpeg's libwebp), PDF, **AVIF** (encoded by FFmpeg's libaom, keeping transparency),
+     **HEIC** (by Windows' own HEIF encoder, so only on PCs with Microsoft's HEVC extension,
+     which many have preinstalled; elsewhere the button doesn't appear), and **TXT** (text
+     recognition via an optional user-installed Tesseract; see below). **iPhone HEIC/HEIF photos
      and AVIF** are read everywhere: by Windows when it has the codec, otherwise by the bundled
      FFmpeg, so reading them doesn't need the HEVC extension. Photos taken sideways come out the
      right way up.
@@ -178,17 +180,50 @@ A tray app that:
      shown as a frame from about one second in. Several files are cropped one after another.
    - **Documents**, with nothing extra to install:
      - **PDF** → PNG / JPG (one image per page; several pages go into a `name (pages)` folder) using
-       PDFium (the PDF engine in Chrome), and → TXT using PdfPig
+       PDFium (the PDF engine in Chrome), and → TXT using PdfPig (with Tesseract reading scanned
+       pages that have no embedded text when installed)
+     - **Pages** (single unlocked PDFs): opens a page grid to drag pages into a new order, rotate or
+       delete them, extract selected pages (`name (pages).pdf`), or split into separate PDFs (one per
+       page or every N pages, in a `name (split)` folder) using the bundled qpdf. Your original file
+       is never changed.
+     - **Protect** (PDFs and any document that converts to PDF): encrypts with a password (AES-256)
+       using the bundled qpdf and saves `name (protected).pdf`. For non-PDF documents, converts to
+       PDF first in a temporary folder and leaves your original untouched.
+     - **Unlock** (password-protected PDFs): saves an unlocked copy as `name (unlocked).pdf` using
+       qpdf. Locked PDFs show only Unlock on the wheel.
      - **Markdown** → PDF or HTML, **HTML** → PDF, **TXT** → PDF, laid out by Edge (WebView2), on
        A4 or US Letter depending on your region
-   - **Documents through Microsoft Office**, when it's installed (otherwise these buttons don't appear):
-     - **Word**: DOCX / DOC / RTF / ODT → PDF, DOCX, TXT
-     - **Excel**: XLSX / XLS / ODS / CSV → PDF
-     - **PowerPoint**: PPTX / PPT / ODP → PDF
+   - **Documents through Microsoft Office or LibreOffice**, when installed (otherwise these buttons
+     don't appear):
+     - **Documents** (DOCX / DOC / RTF / ODT) → PDF, DOCX, TXT (Microsoft Word or LibreOffice),
+       plus ODT, RTF, EPUB (LibreOffice)
+     - **Spreadsheets** (XLSX / XLS / ODS / CSV) → PDF (Microsoft Excel or LibreOffice), plus
+       XLSX, ODS, CSV — first sheet only — (LibreOffice)
+     - **Presentations** (PPTX / PPT / ODP) → PDF, PNG / JPG (one picture per slide; several slides
+       go into a `name (slides)` folder) via Microsoft PowerPoint or LibreOffice, plus PPTX, ODP
+       (LibreOffice)
+     - **Visio** (VSD / VSDX), **Publisher** (PUB), **Apple Pages / Numbers / Keynote** → PDF
+       (plus Keynote → PNG / JPG slides) through LibreOffice
 
-     Office runs invisibly. If you already had that Office app open, your copy is used and left
-     open. A password-protected file fails straight away instead of asking for a password, and an
-     Office job that hangs is stopped after 3 minutes.
+     Microsoft Office stays first for everything it already does, and runs invisibly (leaving any
+     open copy alone). LibreOffice is a free, optional extra that Circularity never includes or
+     installs: if you install it yourself (or locate a portable copy in **Settings → Features →
+     Extras**), Circularity runs it headlessly in its own isolated profile, one job at a time,
+     with macros disabled and external links blocked. Password-protected files fail straight away,
+     and a hung job is stopped after 3 minutes.
+   - **Text recognition through Tesseract**, when installed (otherwise these buttons don't appear):
+     - **Images** → **TXT**: reads printed text from any picture Circularity can open (including
+       HEIC, WebP, SVG and EXIF-rotated photos), flattening transparency on white and upscaling
+       small pictures before reading.
+     - **Searchable** (unlocked PDFs): adds an invisible, selectable text layer over scanned pages
+       using Tesseract and the bundled qpdf, saving `name (searchable).pdf`. Original page pictures
+       stay untouched, and pages that already have selectable text are left alone.
+     - **PDF → TXT** (scanned or mixed PDFs): keeps existing text pages as they are and reads
+       scanned pages in page order.
+
+     Tesseract is free and optional — Circularity never bundles, hosts or installs it. If you
+     install it yourself (or locate a copy in **Settings → Features → Extras**), you can pick
+     which installed languages to use there. Everything runs locally on your PC.
    - **Combine** (two or more images and/or PDFs): one PDF with every page, in the order dropped.
    - **Your own buttons**: tick "Also add this as a button on the wheel" in a Resize or Compress
      window, and that exact resize or compression becomes a one-click button (named, say,
@@ -197,7 +232,8 @@ A tray app that:
 
 Results are saved as new copies next to the original (or in a folder you choose in Settings →
 Features): `photo.png`, `photo (resized).jpg`, `photo (cropped).jpg`, `photo (compressed).jpg`,
-`scan (combined).pdf`, with ` (1)`, ` (2)`... if the name is taken. If the chosen folder isn't
+`scan (combined).pdf`, `report (edited).pdf`, `report (split)`, `report (protected).pdf`, `report (unlocked).pdf`, `scan (searchable).pdf`, `deck (slides)`, with
+` (1)`, ` (2)`... if the name is taken. If the chosen folder isn't
 there (an unplugged drive, say), the result goes next to the original instead. The original is never
 touched: the wheel always answers the drag with "Copy", never "Move".
 
@@ -260,15 +296,17 @@ Settings is live: hover and click it, and switch it between image, video, audio 
   in Task Manager's Startup apps
 - **Features**: where to **save converted files** (next to the original, or a folder you choose),
   **watched folders** (above), **copy converted files to the clipboard** when conversions finish (the files
-  themselves, like Ctrl+C in File Explorer, so you can paste them into another folder or app), and
-  **check for updates automatically**, on by default for new installs: when Circularity starts, or
+  themselves, like Ctrl+C in File Explorer, so you can paste them into another folder or app),
+  **Extras** (connect an optional user-installed or portable LibreOffice copy, or an optional
+  Tesseract install with language checkboxes for text recognition, and turn each on or off),
+  and **check for updates automatically**, on by default for new installs: when Circularity starts, or
   every day, 3 days, week or 30 days. A new version is mentioned once, in a notification that opens
   the update window. Also **help count how many people use Circularity**, off unless you turn it
   on (see [Privacy](#privacy))
 - **Help**: the tutorial, the welcome guide, and **Report a bug**, which opens a new GitHub issue
   and copies the diagnostics (below) to the clipboard to paste into it. They stay on the clipboard,
   never in the web address, since they include folder paths
-- **About**: what Circularity found on this PC (FFmpeg, Office, WebView2, PDFium, Windows) and
+- **About**: what Circularity found on this PC (FFmpeg, Office, LibreOffice, Tesseract, WebView2, PDFium, qpdf, Windows) and
   **Copy diagnostics**, which puts that list and the end of the log on the clipboard for a bug report
 
 Changes apply live, with a preview, and are saved to `%APPDATA%\Circularity\settings.json` (or
@@ -435,6 +473,7 @@ smooth out over time.
   prompt that an invisible Word can't answer. Silencing it means changing a Word option.
 - Markdown/HTML/TXT → PDF needs the WebView2 runtime. It's part of Windows 11 and most up-to-date
   Windows 10 PCs; without it those buttons don't appear.
+- Text recognition (via optional Tesseract) works best on printed text; handwriting isn't read well.
 
 ## How it's put together
 
@@ -451,6 +490,7 @@ smooth out over time.
 | `AppPaths.cs` | Decides between portable (`Data\` next to the exe when `portable.txt` is present) and per-user AppData paths. |
 | `SettingsWindow.xaml(.cs)` / `Settings.cs` | Settings UI with live preview / the saved settings, presets and button order. |
 | `SettingsWindow.GestureApps.cs` | The Apps section of Settings → General: mode, allowed/blocked apps list, and recently ignored apps. |
+| `SettingsWindow.Extras.cs` | The Extras section of Settings → Features: detecting, toggling and locating optional LibreOffice and Tesseract installs, plus OCR language choices. |
 | `GestureAppPicker.xaml(.cs)` | Dialog for picking a running app or executable to add to the gesture apps list. |
 | `PresetNamer.cs` | The "also add this as a button on the wheel" option in the Resize and Compress windows. |
 | `DropFeedback.cs` | The label under a dragged file ("Convert to PNG", "Cancel") while it's over the wheel. |
@@ -458,6 +498,8 @@ smooth out over time.
 | `ResizeDialog.xaml(.cs)` | Resize options. |
 | `CompressDialog.xaml(.cs)` | Image compression options (quality or target size). |
 | `VideoCompressDialog.xaml(.cs)` / `PdfCompressDialog.xaml(.cs)` | Video and PDF compression options. |
+| `ProtectDialog.xaml(.cs)` / `UnlockDialog.xaml(.cs)` | Password dialogs for protecting PDFs/documents and unlocking password-protected PDFs. |
+| `PagesWindow.xaml(.cs)` / `PageThumbGrid.cs` / `PageThumbnailLoader.cs` | Page organizer for PDFs: virtualized thumbnail grid, background PDFium rendering, drag reorder, rotate, delete, extract and split. |
 | `TrimDialog.xaml(.cs)` / `Times.cs` | Trim window for videos and audio / reading and writing times like "1:23.4". |
 | `CropWindow.xaml(.cs)` | Crop editor. |
 | `AppIcon.cs` | Draws the app icon in the accent colour: white or charcoal to stand out on the taskbar, and a simpler design at 32 px and below. |
@@ -467,9 +509,15 @@ smooth out over time.
 | `Engine/ImageConverter.cs` / `Engine/HeifWriter.cs` | Images via Windows Imaging Component (including EXIF rotation) and HEIC output via Windows' HEIF encoder. |
 | `Engine/SvgSafety.cs` | Strips external links and processing instructions from SVGs before rendering. |
 | `Engine/FfmpegConverter.cs` | Runs `ffmpeg.exe` for video/audio; reads video sizes, grabs preview frames, parses progress. |
-| `Engine/PdfConverter.cs` | PDF → images (PDFium, `Engine/Pdfium.cs`) and text (PdfPig); images/PDFs → one PDF (PdfPig). |
+| `Engine/PdfConverter.cs` | PDF → images (PDFium, `Engine/Pdfium.cs`) and text (PdfPig, with OCR fallback for scanned pages); images/PDFs → one PDF (PdfPig). |
+| `Engine/Qpdf.cs` / `Engine/PdfProtectConverter.cs` | Bundled `qpdf.exe` runner (stdin args so passwords stay off command lines) and AES-256 PDF Protect/Unlock converter. |
+| `Engine/PageArrangement.cs` / `Engine/PdfPagesConverter.cs` | UI-free PDF page order/rotation/undo model and qpdf converter for reordering, rotating, deleting, extracting and splitting pages. |
+| `Engine/SlidesConverter.cs` | Turns PPTX / PPT / ODP / KEY decks into one PNG or JPG per slide via PowerPoint or LibreOffice and PDFium. |
 | `Engine/WebPdfConverter.cs` | Markdown / HTML / TXT → PDF in a hidden WebView2; Markdown → HTML (Markdig). |
 | `Engine/OfficeConverter.cs` | Word / Excel / PowerPoint automation, with the hang and password safeguards. |
+| `Engine/LibreOffice.cs` / `Engine/LibreOfficeConverter.cs` | Optional LibreOffice locator and headless converter in an isolated profile, with header checks, CSV detection and macro/link blocking. |
+| `Engine/Tesseract.cs` / `Engine/OcrConverter.cs` | Optional Tesseract locator, language discovery and local OCR for image → TXT, scanned PDF → TXT, and scanned PDF → searchable PDF via qpdf overlay. |
+| `Engine/ChildProcessJob.cs` | Windows Job Object (`KILL_ON_JOB_CLOSE`) so child processes never outlive Circularity. |
 | `Engine/Sta.cs` | Runs work on the single-threaded apartment thread WPF imaging and Office need. |
 | `Engine/OutputPaths.cs` | Picks a free output name (or folder) next to the original and reserves it, and remembers every result so watched folders skip them. |
 | `Engine/FolderWatcher.cs` | Watched folders: notices new files, waits until they've finished arriving, and batches them. |
@@ -507,7 +555,8 @@ The repository has to be public for the updater to see releases.
 
 ## Privacy
 
-Your files never leave your PC. Circularity goes online for at most two things, both in
+Your files never leave your PC — including pictures and scanned PDFs read with optional Tesseract
+text recognition, which runs entirely locally. Circularity goes online for at most two things, both in
 **Settings → Features**:
 
 - **Checking for updates** (on for new installs; if you had Circularity before, it stays the way
@@ -552,7 +601,8 @@ Everything bundled was chosen so that Circularity itself can stay under the MIT 
   and every other GPL part, since shipping those would bring the GPL's terms into the installer.
   The Gyan "full" FFmpeg suggested for development *is* GPL, so it's fine on your own PC but must
   not be shipped.
-- **PdfPig** (Apache-2.0), **Markdig** (BSD-2-Clause), **PDFium** (BSD-3-Clause / Apache-2.0, plus
+- **PdfPig** (Apache-2.0), **qpdf** (Apache-2.0, along with its bundled OpenSSL under Apache-2.0,
+  libjpeg-turbo and zlib), **Markdig** (BSD-2-Clause), **PDFium** (BSD-3-Clause / Apache-2.0, plus
   permissive licences for what it bundles), **Svg.Skia** and **SkiaSharp** (MIT, with Skia under
   BSD-3-Clause), the SVG library behind them (Ms-PL) and the **WebView2** SDK (Microsoft's
   redistributable licence) all allow use in an MIT project. Where a bundled library offers a choice

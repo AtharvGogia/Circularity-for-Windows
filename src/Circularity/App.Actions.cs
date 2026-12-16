@@ -25,6 +25,11 @@ public partial class App
             _queue!.Enqueue(new[] { (files[0], (Operation)new CombineIntoPdf(files)) });
             return;
         }
+        if (action.Kind == WheelActionKind.Searchable)
+        {
+            _queue!.Enqueue(files, new MakeSearchable());
+            return;
+        }
         if (action.Preset is { } preset)
         {
             _queue!.Enqueue(files, preset.Operation);
@@ -33,7 +38,7 @@ public partial class App
 
         if (_dialogOpen)
         {
-            Notify("Finish the open window first", "A resize, crop, compress or trim window is already open.", Forms.ToolTipIcon.Info);
+            Notify("Finish the open window first", "Another tool window is already open.", Forms.ToolTipIcon.Info);
             return;
         }
 
@@ -59,6 +64,15 @@ public partial class App
                     break;
                 case WheelActionKind.Trim:
                     await TrimAsync(files);
+                    break;
+                case WheelActionKind.Protect:
+                    ProtectPdf(files);
+                    break;
+                case WheelActionKind.Unlock:
+                    UnlockPdf(files);
+                    break;
+                case WheelActionKind.Pages:
+                    PagesPdf(files[0]);
                     break;
             }
         }

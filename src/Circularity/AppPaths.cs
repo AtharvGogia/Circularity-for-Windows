@@ -11,11 +11,12 @@ internal sealed record ResolvedAppPaths(
     string LogFilePath,
     string CrashesFolder,
     string WebView2Folder,
+    string LibreOfficeFolder,
     string? PortableDataFolder,
     string? FallbackReason);
 
 /// <summary>
-/// Decides where Circularity stores its settings, log, crash reports and WebView2 profile.
+/// Decides where Circularity stores its settings, log, crash reports, WebView2 profile and LibreOffice profile.
 /// Portable mode activates when <see cref="MarkerFileName"/> sits next to the exe and the data
 /// location is writable; otherwise the normal per-user AppData folders are used.
 /// </summary>
@@ -31,6 +32,7 @@ internal static class AppPaths
     public static string LogFilePath => Current.LogFilePath;
     public static string CrashesFolder => Current.CrashesFolder;
     public static string WebView2Folder => Current.WebView2Folder;
+    public static string LibreOfficeFolder => Current.LibreOfficeFolder;
     public static string? PortableDataFolder => Current.PortableDataFolder;
     public static string? FallbackReason => Current.FallbackReason;
 
@@ -53,6 +55,7 @@ internal static class AppPaths
             LogFilePath: Path.Combine(local, "Circularity", "log.txt"),
             CrashesFolder: Path.Combine(local, "Circularity", "crashes"),
             WebView2Folder: Path.Combine(local, "Circularity", "WebView2"),
+            LibreOfficeFolder: Path.Combine(local, "Circularity", "LibreOffice"),
             PortableDataFolder: null,
             FallbackReason: fallbackReason);
 
@@ -87,6 +90,7 @@ internal static class AppPaths
             LogFilePath: Path.Combine(dataDir, "log.txt"),
             CrashesFolder: Path.Combine(dataDir, "crashes"),
             WebView2Folder: Path.Combine(dataDir, "WebView2"),
+            LibreOfficeFolder: Path.Combine(dataDir, "LibreOffice"),
             PortableDataFolder: dataDir,
             FallbackReason: null);
     }

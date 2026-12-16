@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Windows;
 using System.Windows.Media;
 
@@ -65,6 +66,76 @@ internal sealed record TrimTo(TimeSpan Start, TimeSpan End, bool Exact) : Operat
 {
     public override string? NameSuffix => "trimmed";
     public override string Describe() => "Trim";
+}
+
+/// <summary>
+/// Saves a password-protected (AES-256) PDF. For non-PDF documents, converts to PDF first in a
+/// temp folder and deletes the unprotected intermediate. Never exposes the password in logs.
+/// </summary>
+internal sealed record ProtectPdf(string Password) : Operation
+{
+    public override string? NameSuffix => "protected";
+    public override string Describe() => "Protect";
+
+    protected override bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Password = [redacted]");
+        return true;
+    }
+
+    public override string ToString() => "ProtectPdf { Password = [redacted] }";
+}
+
+/// <summary>Saves an unlocked copy of a password-protected PDF. Never exposes the password in logs.</summary>
+internal sealed record UnlockPdf(string Password) : Operation
+{
+    public override string? NameSuffix => "unlocked";
+    public override string Describe() => "Unlock";
+
+    protected override bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Password = [redacted]");
+        return true;
+    }
+
+    public override string ToString() => "UnlockPdf { Password = [redacted] }";
+}
+
+/// <summary>One page from a source PDF (0-based index) plus any extra clockwise rotation (0, 90, 180 or 270 degrees).</summary>
+internal readonly record struct PageRef(int SourceIndex, int Rotation = 0)
+{
+    public PageRef RotatedBy(int deltaDegrees) =>
+        new(SourceIndex, PageArrangement.NormalizeRotation(Rotation + deltaDegrees));
+}
+
+/// <summary>
+/// Writes a new PDF with pages reordered, rotated, deleted or extracted. Extraction saves as
+/// "report (pages).pdf"; editing saves as "report (edited).pdf".
+/// </summary>
+internal sealed record ArrangePages(IReadOnlyList<PageRef> Pages, bool Extract = false) : Operation
+{
+    public override string? NameSuffix => Extract ? "pages" : "edited";
+    public override string Describe() => Extract ? "Extract pages" : "Pages";
+}
+
+/// <summary>
+/// Splits a PDF (in the chosen order and rotations) into files of at most <paramref name="PagesPerFile"/>
+/// pages each. Several files go into a "report (split)" folder; a split producing one file writes one file.
+/// </summary>
+internal sealed record SplitPages(IReadOnlyList<PageRef> Pages, int PagesPerFile) : Operation
+{
+    public override string? NameSuffix => "split";
+    public override string Describe() => "Split";
+}
+
+/// <summary>
+/// Adds an invisible, searchable text layer to scanned pages of a PDF using Tesseract while keeping
+/// the original page pictures untouched. Pages that already have selectable text are left alone.
+/// </summary>
+internal sealed record MakeSearchable : Operation
+{
+    public override string? NameSuffix => "searchable";
+    public override string Describe() => "Searchable";
 }
 
 // Public only because the unit tests take it as a theory parameter.

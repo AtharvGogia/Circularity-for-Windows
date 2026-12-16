@@ -139,7 +139,7 @@ internal partial class TutorialWindow : Window
     private FrameworkElement Dropping() => Page("Drop on a button",
         Para("Once the wheel is open, it works like any other place you can drop a file: move onto a button and let go."),
         Bullets(
-            "**A button** converts the file, or opens a small window first for tools like Resize, Crop, Compress and Trim.",
+            "**A button** converts the file, or opens a small window first for tools like Resize, Crop, Compress, Trim, Pages, Protect and Unlock.",
             "**The middle** cancels. While you're over it, it says Cancel. While you're on a button, it says in full what that button does (**Convert to WEBP**, **Crop…**); otherwise it shows the file's name and size.",
             "**Dragging off the wheel** closes it, and the drag carries on as normal, so you can still drop the file somewhere else."),
         Para("As you move over the buttons, the label under the dragged file says what letting go will do, for example **Convert to PNG** or **Cancel**. (Windows draws that label for drags from File Explorer and the desktop.)"),
@@ -155,8 +155,8 @@ internal partial class TutorialWindow : Window
         Bullets(
             "The ring holds **at most six buttons**, so each one stays big enough to hit without looking.",
             "When a file has more to offer, the bottom button becomes **More**. Resting on it fans the rest out in an arc just outside the wheel, which you drop onto the same way.",
-            "The arc holds **five**. Past that, a second, wider arc opens around it for up to **six** more. That's the most the wheel shows: 16 buttons in all.",
-            "Everyday formats sit at the **top and on the right**. Buttons that open a window first (Resize, Compress, Crop, Trim) always sit to the **left of More**, on the ring or at the left end of the arc.",
+            "The arc holds **five**. Past that, a second arc opens around it and the two share the buttons, **eleven** at most. That's the most the wheel shows: 16 buttons in all.",
+            "Everyday formats sit at the **top and on the right**. Buttons that open a window first (Resize, Compress, Crop, Trim, Pages, Protect, Unlock) always sit to the **left of More**, on the ring or at the left end of the arc.",
             "Near the bottom of the screen, where the arc wouldn't fit, More moves to the **top** and the arc opens upwards.",
             "By default the wheel **adapts to how you use it**: the buttons you use most move to the front, onto the ring.",
             "The buttons depend on the file: try Video, Audio and Document above."),
@@ -189,7 +189,7 @@ internal partial class TutorialWindow : Window
     private FrameworkElement Formats_() => Page("What it converts",
         Para("The wheel only shows what makes sense for the file you're dropping. Here's everything it can do."),
         Heading("Images"),
-        Para("To **PNG, JPG, GIF, WebP, AVIF** and **PDF**, to **BMP** and **TIFF** once you turn them on in Settings → Buttons (they're hidden at first, since few people need them), and to **HEIC** on PCs with Microsoft's HEVC extension (many have it already; without it, there's no HEIC button). It reads **iPhone HEIC/HEIF photos, AVIF** and **SVG** on every PC, even without that extension. Photos taken sideways come out the right way up. SVGs keep their transparency; small ones (icons) come out at 1024 px rather than their tiny nominal size, and anything an SVG links to outside itself is ignored, so converting one never goes online."),
+        Para("To **PNG, JPG, GIF, WebP, AVIF** and **PDF**, to **TXT** when Tesseract is installed (below), to **BMP** and **TIFF** once you turn them on in Settings → Buttons (they're hidden at first, since few people need them), and to **HEIC** on PCs with Microsoft's HEVC extension (many have it already; without it, there's no HEIC button). It reads **iPhone HEIC/HEIF photos, AVIF** and **SVG** on every PC, even without that extension. Photos taken sideways come out the right way up. SVGs keep their transparency; small ones (icons) come out at 1024 px rather than their tiny nominal size, and anything an SVG links to outside itself is ignored, so converting one never goes online."),
         Heading("Video"),
         Para("To **MP4, WebM, MOV, GIF** and **MP3** (just the sound). It reads iPhone HEVC and ProRes videos too."),
         Heading("Audio"),
@@ -198,13 +198,23 @@ internal partial class TutorialWindow : Window
         Bullets(
             "**PDF → PNG or JPG**: one picture per page. Several pages go into a folder called **name (pages)**.",
             "**PDF → TXT**: the text inside.",
+            "**Pages**: reorder, rotate, delete, extract or split pages in a PDF, saved as **name (edited).pdf**, **name (pages).pdf** or a folder called **name (split)**.",
+            "**Protect**: save a PDF (or any document that converts to PDF) with a password, saved as **name (protected).pdf**.",
+            "**Unlock**: drop a password-protected PDF to save an unlocked copy as **name (unlocked).pdf**.",
             "**Markdown → PDF or HTML**, **HTML → PDF**, **TXT → PDF**, laid out on A4 or US Letter depending on your region."),
-        Heading("With Microsoft Office installed"),
+        Heading("With Microsoft Office or LibreOffice installed"),
         Bullets(
-            "**Word** (DOCX, DOC, RTF, ODT) → PDF, DOCX or TXT",
-            "**Excel** (XLSX, XLS, ODS, CSV) → PDF",
-            "**PowerPoint** (PPTX, PPT, ODP) → PDF"),
-        Para("Office runs invisibly. If you already had that Office app open, your copy is used and left open. Without Office, these buttons simply don't appear."),
+            "**Documents** (DOCX, DOC, RTF, ODT) → PDF, DOCX or TXT, plus **ODT, RTF** and **EPUB** with LibreOffice",
+            "**Spreadsheets** (XLSX, XLS, ODS, CSV) → PDF, plus **XLSX, ODS** and **CSV** (first sheet only) with LibreOffice",
+            "**Presentations** (PPTX, PPT, ODP) → PDF, **PNG or JPG** (one picture per slide; several go into **name (slides)**), plus **PPTX** and **ODP** with LibreOffice",
+            "**Visio** (VSD, VSDX), **Publisher** (PUB) and **Apple's Pages, Numbers and Keynote** → PDF (and Keynote → **PNG or JPG**) with LibreOffice"),
+        Para("Microsoft Office stays first for everything it already handles, and runs invisibly (leaving any open copy alone). LibreOffice is free and optional — Circularity never includes or installs it; if you install it yourself (or point **Settings → Features → Extras** at a portable copy), it runs invisibly in its own profile with macros off and external links blocked. Without either suite, these buttons simply don't appear."),
+        Heading("With Tesseract installed (text recognition)"),
+        Bullets(
+            "**Pictures → TXT**: reads printed text from any picture Circularity can open (PNG, JPG, HEIC, WebP, SVG and the rest) and saves it as a text file.",
+            "**PDF → TXT**: reads scanned pages that don't have selectable text yet, while keeping text pages as they are.",
+            "**Searchable** (PDFs): adds an invisible text layer to scanned pages so you can search and copy text, leaving the original page pictures untouched, saved as **name (searchable).pdf**."),
+        Para("Tesseract is free and optional: Circularity never includes or installs it. Install it yourself (or locate a copy in **Settings → Features → Extras**) and pick your languages there. Everything stays on your PC, and without Tesseract these buttons simply don't appear."),
         Tip("Edits keep the format", "Resizing or cropping an AVIF gives an AVIF, and a HEIC stays HEIC where the PC can save it (otherwise it becomes a JPG). See-through parts stay see-through in AVIF and PNG."));
 
     private FrameworkElement ResizeAndCrop() => Page("Resize and crop",
@@ -295,7 +305,14 @@ internal partial class TutorialWindow : Window
             ("Compressed", "photo (compressed).jpg"),
             ("Trimmed", "clip (trimmed).mp4"),
             ("Combined", "scan (combined).pdf"),
-            ("PDF pages", "a folder called report (pages)")),
+            ("Pages edited", "report (edited).pdf"),
+            ("Pages extracted", "report (pages).pdf"),
+            ("Pages split", "a folder called report (split)"),
+            ("Protected", "report (protected).pdf"),
+            ("Unlocked", "report (unlocked).pdf"),
+            ("Searchable", "scan (searchable).pdf"),
+            ("PDF pages", "a folder called report (pages)"),
+            ("Slides", "a folder called deck (slides)")),
         Para("If the name is taken, **(1)**, **(2)** and so on are added, so nothing is ever overwritten."),
         Heading("Paste the result anywhere"),
         Para("Turn on **Copy converted files to the clipboard** in Settings → Features, and finished files are copied as if you'd pressed Ctrl+C in File Explorer. Paste them straight into a chat, an email or another folder."));
@@ -344,7 +361,7 @@ internal partial class TutorialWindow : Window
             ("General", AppPaths.IsPortable
                 ? "Which gestures are on, which apps can use the drag gestures, and notifications."
                 : "Which gestures are on, which apps can use the drag gestures, notifications, and starting when you sign in to Windows."),
-            ("Features", "Where converted files are saved, watched folders, copying results to the clipboard, checking for updates automatically, and the optional anonymous usage count."),
+            ("Features", "Where converted files are saved, watched folders, copying results to the clipboard, optional LibreOffice and text recognition (Tesseract) support, checking for updates automatically, and the optional anonymous usage count."),
             ("Help", "This tutorial, the welcome guide, and Report a bug."),
             ("About", "What Circularity found on this PC, and Copy diagnostics for bug reports.")),
         OpenSettingsButton());
@@ -362,13 +379,15 @@ internal partial class TutorialWindow : Window
         Para("Windows doesn't allow dropping from an app running **as administrator** onto a normal one. Drag from a normal File Explorer window instead, or use **Ctrl+Alt+C**."),
         Heading("A button is missing"),
         Bullets(
-            "Word, Excel and PowerPoint buttons need **Microsoft Office** installed.",
+            "Word, Excel and PowerPoint buttons need **Microsoft Office** or **LibreOffice** installed (see **Settings → Features → Extras** for LibreOffice and the extra formats it adds).",
+            "**TXT** for pictures and **Searchable** for PDFs need **Tesseract** installed (see **Settings → Features → Extras**).",
             "Markdown, HTML and TXT → PDF need **WebView2**, which comes with Windows 11 and most up-to-date Windows 10 PCs.",
             "You may have hidden it, it may be behind **More**, or it may not fit (the wheel shows 16 at most): check **Settings → Buttons**. **BMP** and **TIFF** are hidden until you turn them on there."),
         Heading("Known limits"),
         Bullets(
             "Saving as **HEIC** needs Microsoft's HEVC extension; without it there's no HEIC button. HEIC and AVIF photos open on every PC, but without Microsoft's image extensions they take a moment longer.",
             "iPhone videos filmed in **HDR** can come out with paler colours.",
+            "Text recognition reads printed text well, but **handwriting** isn't read well.",
             "**PDF → Word** isn't offered, because Word asks a question first that an invisible Word can't answer."),
         Heading("If Circularity runs into an error"),
         Para("It keeps going where it can and shows a notification: **click it** to report what happened. If the error closes it, it **starts again by itself** and offers the report then. Crash reports are kept in " +
@@ -613,6 +632,7 @@ internal partial class TutorialWindow : Window
         WheelActionKind.Convert => $"Convert to {action.Label}",
         WheelActionKind.Preset => $"{action.Label} (your own button), straight away",
         WheelActionKind.Combine => "Combine into one PDF",
+        WheelActionKind.Searchable => "Make scanned pages searchable, straight away",
         _ => $"{action.Label}, after a small window to choose how",
     };
 

@@ -361,7 +361,7 @@ internal partial class WheelWindow : Window
         var arc = _view.ArcOrder;
         _view.SetHot(WheelView.MoreIndex);
         if (arc.Count > 0)
-            _view.SetHot(arc[(arc.Count - 1) / 2]);
+            _view.SetHot(arc[(_view.FirstArcCount - 1) / 2]);
     }
 
     private static int IndexOf(IReadOnlyList<int> targets, int target)
@@ -500,6 +500,7 @@ internal partial class WheelWindow : Window
         {
             WheelActionKind.Convert => (DropFeedback.Icon.Copy, "Convert to %1", action.Label),
             WheelActionKind.Combine => (DropFeedback.Icon.Copy, "Combine into %1", "one PDF"),
+            WheelActionKind.Searchable => (DropFeedback.Icon.Copy, "Make %1", "searchable"),
             _ when action.OpensDialog => (DropFeedback.Icon.Copy, "%1…", action.Label),
             _ => (DropFeedback.Icon.Copy, "%1", action.Label),
         };

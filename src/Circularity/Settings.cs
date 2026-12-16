@@ -69,6 +69,24 @@ internal sealed class Settings
     /// <summary>Copy the converted file path(s) to the clipboard when conversions finish.</summary>
     public bool CopyToClipboardOnFinish { get; set; } = false;
 
+    /// <summary>Use LibreOffice for documents when it's installed (Microsoft Office stays first for what it does).</summary>
+    public bool UseLibreOffice { get; set; } = true;
+
+    /// <summary>A copy of soffice.exe chosen by the user (e.g. a portable copy), or null to find it automatically.</summary>
+    public string? LibreOfficePath { get; set; }
+
+    /// <summary>Recognise text in pictures and scanned PDFs when Tesseract is installed.</summary>
+    public bool UseTextRecognition { get; set; } = true;
+
+    /// <summary>A copy of tesseract.exe chosen by the user (e.g. a portable copy), or null to find it automatically.</summary>
+    public string? TesseractPath { get; set; }
+
+    /// <summary>
+    /// Tesseract language codes chosen in Settings (e.g. "eng", "deu"). Empty means pick a sensible
+    /// default from Windows' language (or English) once Tesseract is found.
+    /// </summary>
+    public List<string> TextRecognitionLanguages { get; set; } = new();
+
     /// <summary>
     /// Automatically check for updates in the background. On for new installs since 0.5.5; files from before
     /// keep what they say (false then, as that was the default).
@@ -171,6 +189,7 @@ internal sealed class Settings
         copy.GestureApps = new List<GestureApp>(GestureApps);
         copy.Presets = new List<Preset>(Presets);
         copy.WatchedFolders = new List<WatchedFolder>(WatchedFolders);
+        copy.TextRecognitionLanguages = new List<string>(TextRecognitionLanguages);
         copy.UseCounts = UseCounts.ToDictionary(pair => pair.Key, pair => new Dictionary<string, int>(pair.Value));
         copy.ButtonLayouts = ButtonLayouts.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
         return copy;
@@ -313,6 +332,13 @@ internal sealed class Settings
         ButtonLayouts ??= new();
         UseCounts ??= new();
         WatchedFolders = (WatchedFolders ?? new()).Where(w => w is { Id.Length: > 0, Path.Length: > 0, Action.Length: > 0 }).ToList();
+        LibreOfficePath = string.IsNullOrWhiteSpace(LibreOfficePath) ? null : LibreOfficePath.Trim();
+        TesseractPath = string.IsNullOrWhiteSpace(TesseractPath) ? null : TesseractPath.Trim();
+        TextRecognitionLanguages = (TextRecognitionLanguages ?? new())
+            .Where(code => !string.IsNullOrWhiteSpace(code))
+            .Select(code => code.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
         NormalizeUsage();
         return this;
     }

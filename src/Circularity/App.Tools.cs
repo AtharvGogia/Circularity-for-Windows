@@ -85,6 +85,27 @@ public partial class App
         }
     }
 
+    private void ProtectPdf(string[] files)
+    {
+        var dialog = Dialog(new ProtectDialog(files));
+        if (dialog.ShowDialog() == true && !string.IsNullOrEmpty(dialog.Password))
+            _queue!.Enqueue(files, new ProtectPdf(dialog.Password));
+    }
+
+    private void UnlockPdf(string[] files)
+    {
+        var dialog = Dialog(new UnlockDialog(files));
+        if (dialog.ShowDialog() == true && !string.IsNullOrEmpty(dialog.Password))
+            _queue!.Enqueue(files, new UnlockPdf(dialog.Password));
+    }
+
+    private void PagesPdf(string file)
+    {
+        var dialog = Dialog(new PagesWindow(file, _settings.Accent));
+        if (dialog.ShowDialog() == true && dialog.Result != null)
+            _queue!.Enqueue(new[] { file }, dialog.Result);
+    }
+
     /// <summary>One trim window per file, like cropping; cancelling one stops the rest.</summary>
     private async Task TrimAsync(string[] files)
     {

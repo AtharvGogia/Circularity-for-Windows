@@ -53,8 +53,13 @@ internal static class DesignPreviews
 
         var host = new Window
         {
-            Width = Width, Height = Height, Left = -20000, Top = -20000,
-            WindowStyle = WindowStyle.None, ShowActivated = false, ShowInTaskbar = false,
+            Width = Width,
+            Height = Height,
+            Left = -20000,
+            Top = -20000,
+            WindowStyle = WindowStyle.None,
+            ShowActivated = false,
+            ShowInTaskbar = false,
         };
         host.Show();
         try
@@ -136,7 +141,9 @@ internal static class DesignPreviews
 
         var surface = new Canvas
         {
-            Width = Width, Height = Height, ClipToBounds = true,
+            Width = Width,
+            Height = Height,
+            ClipToBounds = true,
             Background = settings.Theme == AppTheme.Dark
                 ? new LinearGradientBrush(Rgb(0x2D3F57), Rgb(0x161E2C), 34)
                 : new LinearGradientBrush(Rgb(0xE1EAF9), Rgb(0xB8CDE8), 34),
@@ -218,8 +225,11 @@ internal static class DesignPreviews
             heading.Children.Add(new TextBlock
             {
                 Text = style.ToString(),
-                Width = Width, Margin = new Thickness(5, 0, 5, 0),
-                TextAlignment = TextAlignment.Center, FontSize = 21, FontWeight = FontWeights.SemiBold,
+                Width = Width,
+                Margin = new Thickness(5, 0, 5, 0),
+                TextAlignment = TextAlignment.Center,
+                FontSize = 21,
+                FontWeight = FontWeights.SemiBold,
                 Foreground = ink,
             });
         }
@@ -235,7 +245,10 @@ internal static class DesignPreviews
         {
             sheet.Children.Add(new TextBlock
             {
-                Text = label, Margin = new Thickness(5, 15, 0, 6), FontSize = 14, Foreground = ink,
+                Text = label,
+                Margin = new Thickness(5, 15, 0, 6),
+                FontSize = 14,
+                Foreground = ink,
             });
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             foreach (var style in Styles)
@@ -251,7 +264,9 @@ internal static class DesignPreviews
         sheet.Children.Add(new TextBlock
         {
             Text = "Halo · Photo (PNG / Compress / More) & fallback / multi-file",
-            Margin = new Thickness(5, 18, 0, 6), FontSize = 14, Foreground = ink,
+            Margin = new Thickness(5, 18, 0, 6),
+            FontSize = 14,
+            Foreground = ink,
         });
         var haloRow1 = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (string file in new[] { "halo-photo-png.png", "halo-photo-compress.png", "halo-photo-more.png" })
@@ -292,7 +307,7 @@ internal static class DesignPreviews
     private static void CheckTargets()
     {
         var actions = CrowdedImage(AppTheme.Dark);
-        if (actions.Length != WheelView.MaxRingButtons + WheelView.MaxArcButtons)
+        if (actions.Length < WheelView.MaxRingButtons + WheelView.MaxArcButtons)
             throw new InvalidOperationException("The image sample must fill both More rows.");
 
         foreach (var style in Styles)

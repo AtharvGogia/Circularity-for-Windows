@@ -55,6 +55,7 @@ internal sealed partial class UpdateChecker
         using var response = await _http.GetAsync(_latestReleaseUrl, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
+        ThrowIfRateLimited(response);
         response.EnsureSuccessStatusCode();
 
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
@@ -76,6 +77,40 @@ internal sealed partial class UpdateChecker
         string notes = release.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "";
         return new UpdateInfo(version, tag, page, installer, notes.Trim());
     }
+
+    /// <summary>
+    /// GitHub allows 60 anonymous requests an hour from one internet address, which a shared network or
+    /// VPN can use up. It answers 403 or 429 then, and usually says when the limit ends.
+    /// </summary>
+    private static void ThrowIfRateLimited(HttpResponseMessage response)
+    {
+        if (response.StatusCode is not (HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests))
+            return;
+        string? Header(string name) => response.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
+        var wait = response.Headers.RetryAfter;
+        bool limited = response.StatusCode == HttpStatusCode.TooManyRequests || wait != null || Header("X-RateLimit-Remaining") == "0";
+        if (!limited)
+            return;
+
+        var now = DateTimeOffset.UtcNow;
+        var ends = wait?.Date ?? (wait?.Delta is { } delta ? now + delta : null);
+        if (ends == null && long.TryParse(Header("X-RateLimit-Reset"), out long seconds)
+            && seconds > now.ToUnixTimeSeconds() && seconds < now.AddDays(1).ToUnixTimeSeconds())
+        {
+            ends = DateTimeOffset.FromUnixTimeSeconds(seconds);
+        }
+        string when = ends is { } time ? $"after {time.ToLocalTime():t}" : "later";
+        throw new InvalidOperationException(
+            $"GitHub limits how many requests one network can make, and yours has reached that limit. Try again {when}.");
+    }
+
+    /// <summary>What to tell the user when checking for or downloading an update fails.</summary>
+    internal static string ExplainError(Exception ex) => ex switch
+    {
+        HttpRequestException { StatusCode: { } status } => $"GitHub answered with an error ({(int)status}). Try again in a little while.",
+        HttpRequestException => "Check your internet connection and try again.",
+        _ => ex.Message,
+    };
 
     /// <summary>
     /// Downloads the release's installer to a temporary folder and checks it really is a Circularity
@@ -124,6 +159,7 @@ internal sealed partial class UpdateChecker
         try
         {
             using var response = await _http.GetAsync(source, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            ThrowIfRateLimited(response);
             response.EnsureSuccessStatusCode();
             if (viaGateway && !IsGitHubDownloadHost(response.RequestMessage?.RequestUri))
                 return false;
@@ -235,7 +271,7 @@ internal sealed partial class UpdateChecker
     [GeneratedRegex(@"^v?(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?$")]
     private static partial Regex VersionTag();
 
-    [GeneratedRegex(@"^CircularitySetup-.*\.exe$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^CircularitySetup-[\d.]+\.exe$", RegexOptions.IgnoreCase)]
     private static partial Regex InstallerName();
 
     [GeneratedRegex(@"^\d{1,4}(\.\d{1,4}){2,3}$")]

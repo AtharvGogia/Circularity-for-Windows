@@ -40,6 +40,9 @@ jobs:
       - name: Build solution
         run: dotnet build src/Circularity.sln --no-restore --configuration Release
 
+      - name: Download qpdf
+        run: powershell -ExecutionPolicy Bypass -File build/qpdf/get-qpdf.ps1
+
       - name: Run unit tests
         run: dotnet test src/Circularity.UnitTests --no-build --configuration Release --logger "console;verbosity=normal"
 

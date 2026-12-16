@@ -7,6 +7,7 @@ obj/
 artifacts/
 build/ffmpeg/out/
 build/ffmpeg/build.log
+build/qpdf/out/
 build/installer/MicrosoftEdgeWebview2Setup.exe
 
 # Conversations saved with Claude Code's /export (e.g. 2026-10-26-140149-....txt)

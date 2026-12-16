@@ -174,8 +174,12 @@ internal sealed partial class WheelView
 
         Path Wedge(Brush? brush, double opacity) => new()
         {
-            Data = wedge, Fill = brush, Stroke = brush, StrokeThickness = corner * 2,
-            StrokeLineJoin = PenLineJoin.Round, Opacity = opacity,
+            Data = wedge,
+            Fill = brush,
+            Stroke = brush,
+            StrokeThickness = corner * 2,
+            StrokeLineJoin = PenLineJoin.Round,
+            Opacity = opacity,
         };
     }
 

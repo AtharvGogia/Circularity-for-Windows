@@ -1,0 +1,189 @@
+<Window x:Class="Circularity.PagesWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Circularity"
+        Title="Pages"
+        Width="900" Height="640"
+        MinWidth="640" MinHeight="460"
+        ResizeMode="CanResize"
+        WindowStartupLocation="CenterScreen"
+        Topmost="True"
+        ThemeMode="System">
+    <Border Padding="20,16,20,16">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Header: file name and live summary -->
+            <StackPanel Grid.Row="0">
+                <TextBlock x:Name="Heading" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="SummaryText" Opacity="0.72" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+
+            <!-- Toolbar -->
+            <DockPanel Grid.Row="1" Margin="0,12,0,10" LastChildFill="True">
+                <TextBlock x:Name="SelectionHint" DockPanel.Dock="Right" VerticalAlignment="Center"
+                           Opacity="0.65" FontSize="12" Margin="12,0,0,0" TextTrimming="CharacterEllipsis" />
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RotateLeftButton" Margin="0,2,6,2" Padding="10,5"
+                            Click="RotateLeft_Click"
+                            ToolTip="Rotate left (Ctrl+L)"
+                            AutomationProperties.Name="Rotate left">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE7AD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0"
+                                       RenderTransformOrigin="0.5,0.5">
+                                <TextBlock.RenderTransform>
+                                    <ScaleTransform ScaleX="-1" />
+                                </TextBlock.RenderTransform>
+                            </TextBlock>
+                            <TextBlock Text="Rotate left" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button x:Name="RotateRightButton" Margin="0,2,6,2" Padding="10,5"
+                            Click="RotateRight_Click"
+                            ToolTip="Rotate right (Ctrl+R)"
+                            AutomationProperties.Name="Rotate right">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE7AD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="Rotate right" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button x:Name="DeleteButton" Margin="0,2,14,2" Padding="10,5"
+                            Click="Delete_Click"
+                            ToolTip="Delete (Del)"
+                            AutomationProperties.Name="Delete">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE74D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="Delete" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button x:Name="UndoButton" Margin="0,2,6,2" Padding="10,5"
+                            Click="Undo_Click"
+                            ToolTip="Undo (Ctrl+Z)"
+                            AutomationProperties.Name="Undo">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE7A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="Undo" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button x:Name="ResetButton" Margin="0,2,6,2" Padding="10,5"
+                            Click="Reset_Click"
+                            ToolTip="Reset all changes"
+                            AutomationProperties.Name="Reset">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE777;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="Reset" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </WrapPanel>
+            </DockPanel>
+
+        <!-- Virtualized page thumbnail grid -->
+        <Border x:Name="GridSurface" Grid.Row="2" CornerRadius="8" BorderThickness="1" ClipToBounds="True">
+            <ScrollViewer x:Name="GridScroll"
+                          CanContentScroll="True"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False">
+                <local:PageThumbGrid x:Name="ThumbGrid" />
+            </ScrollViewer>
+        </Border>
+
+        <!-- Bottom bar: Split flyout, Cancel, Save -->
+        <DockPanel Grid.Row="3" Margin="0,14,0,0">
+            <Grid DockPanel.Dock="Left" VerticalAlignment="Center">
+                <Button x:Name="SplitButton" MinWidth="104" Padding="12,6"
+                        Click="SplitButton_Click"
+                        ToolTip="Split into multiple PDFs or extract selected pages"
+                        AutomationProperties.Name="Split">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Split…" VerticalAlignment="Center" />
+                        <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10" VerticalAlignment="Center" Margin="8,1,0,0" />
+                    </StackPanel>
+                </Button>
+
+                <Popup x:Name="SplitPopup"
+                       PlacementTarget="{Binding ElementName=SplitButton}"
+                       Placement="Top"
+                       VerticalOffset="-6"
+                       StaysOpen="False"
+                       AllowsTransparency="True"
+                       PopupAnimation="None">
+                    <Border x:Name="SplitPopupBorder"
+                            CornerRadius="8"
+                            BorderThickness="1"
+                            Padding="10"
+                            MinWidth="276">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.24" Color="Black" />
+                        </Border.Effect>
+                        <StackPanel>
+                            <Button x:Name="SplitPerPageButton"
+                                    HorizontalContentAlignment="Left"
+                                    Padding="10,7"
+                                    Click="SplitPerPage_Click"
+                                    AutomationProperties.Name="One PDF per page">
+                                <TextBlock Text="One PDF per page" />
+                            </Button>
+
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Every" VerticalAlignment="Center" Margin="4,0,8,0" />
+                                <TextBox x:Name="EveryNBox" Grid.Column="1" Width="56" Text="2"
+                                         TextAlignment="Center" VerticalAlignment="Center"
+                                         TextChanged="EveryNBox_TextChanged"
+                                         PreviewKeyDown="EveryNBox_PreviewKeyDown"
+                                         AutomationProperties.Name="Pages per file" />
+                                <TextBlock Grid.Column="2" Text="pages" VerticalAlignment="Center" Margin="8,0,10,0" />
+                                <Button x:Name="SplitEveryNButton" Grid.Column="3" Content="Split"
+                                        MinWidth="68" HorizontalAlignment="Right"
+                                        Click="SplitEveryN_Click"
+                                        AutomationProperties.Name="Split every N pages" />
+                            </Grid>
+
+                            <TextBlock x:Name="EveryNError" Foreground="#D94848" FontSize="11.5"
+                                       Margin="4,4,4,0" Visibility="Collapsed" TextWrapping="Wrap" />
+
+                            <Border x:Name="SplitSeparator" Height="1" Margin="2,10,2,8" />
+
+                            <Button x:Name="ExtractSelectedButton"
+                                    HorizontalContentAlignment="Left"
+                                    Padding="10,7"
+                                    Click="ExtractSelected_Click"
+                                    AutomationProperties.Name="Just the selected pages">
+                                <TextBlock x:Name="ExtractSelectedLabel" Text="Just the selected pages" />
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </Popup>
+            </Grid>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="CancelButton" Content="Cancel" IsCancel="True" MinWidth="96" Margin="0,0,8,0" />
+                <Button x:Name="SaveButton" Content="Save as new PDF" IsDefault="True" MinWidth="140"
+                        IsEnabled="False" Click="Save_Click" />
+            </StackPanel>
+        </DockPanel>
+        </Grid>
+    </Border>
+</Window>

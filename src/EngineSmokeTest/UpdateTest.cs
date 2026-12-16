@@ -35,6 +35,35 @@ internal static class UpdateTest
         var latest = await Checker(_ => Json(Release($"v{newer}", installerUrl))).GetLatestAsync();
         Check("newer release is offered", latest is { IsNewer: true } && latest.InstallerUrl == installerUrl, $"{latest?.Version}");
 
+        // The winget copy (-winget.exe) is ignored even when it appears first in the asset list.
+        string wingetUrl = $"https://github.com/{UpdateChecker.Repository}/releases/download/v{newer}/CircularitySetup-{newer}-winget.exe";
+        string wingetFirstJson = $$"""
+            {
+              "tag_name": "v{{newer}}",
+              "html_url": "https://github.com/{{UpdateChecker.Repository}}/releases/tag/v{{newer}}",
+              "body": "What's new",
+              "assets": [
+                { "name": "CircularitySetup-{{newer}}-winget.exe", "browser_download_url": "{{wingetUrl}}" },
+                { "name": "CircularitySetup-{{newer}}.exe", "browser_download_url": "{{installerUrl}}" }
+              ]
+            }
+            """;
+        var withWinget = await Checker(_ => Json(wingetFirstJson)).GetLatestAsync();
+        Check("winget installer asset is skipped when listed first", withWinget?.InstallerUrl == installerUrl, withWinget?.InstallerUrl ?? "null");
+
+        string onlyWingetJson = $$"""
+            {
+              "tag_name": "v{{newer}}",
+              "html_url": "https://github.com/{{UpdateChecker.Repository}}/releases/tag/v{{newer}}",
+              "body": "What's new",
+              "assets": [
+                { "name": "CircularitySetup-{{newer}}-winget.exe", "browser_download_url": "{{wingetUrl}}" }
+              ]
+            }
+            """;
+        var onlyWinget = await Checker(_ => Json(onlyWingetJson)).GetLatestAsync();
+        Check("release with only winget asset has no installer", onlyWinget?.InstallerUrl == null, onlyWinget?.InstallerUrl ?? "null");
+
         // The same version.
         latest = await Checker(_ => Json(Release($"v{current}", installerUrl))).GetLatestAsync();
         Check("same version isn't offered", latest is { IsNewer: false }, $"{latest?.Version}");
@@ -42,6 +71,41 @@ internal static class UpdateTest
         // Nothing published yet (or the repository is private).
         latest = await Checker(_ => new HttpResponseMessage(HttpStatusCode.NotFound)).GetLatestAsync();
         Check("no releases is reported as none", latest == null);
+
+        // GitHub's hourly limit says so, with the time it ends, rather than blaming the connection.
+        async Task<string> CheckError(HttpStatusCode status, params (string Name, string Value)[] headers)
+        {
+            try
+            {
+                await Checker(_ =>
+                {
+                    var response = new HttpResponseMessage(status);
+                    foreach (var (name, value) in headers)
+                        response.Headers.TryAddWithoutValidation(name, value);
+                    return response;
+                }).GetLatestAsync();
+                return "";
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+            {
+                return UpdateChecker.ExplainError(ex);
+            }
+        }
+        var resets = DateTimeOffset.UtcNow.AddMinutes(25);
+        string limited = await CheckError(HttpStatusCode.Forbidden,
+            ("X-RateLimit-Remaining", "0"), ("X-RateLimit-Reset", resets.ToUnixTimeSeconds().ToString()));
+        Check("the rate limit is named, with when it ends",
+            limited.Contains("limit") && limited.Contains(resets.ToLocalTime().ToString("t")), limited);
+        string retry = await CheckError(HttpStatusCode.TooManyRequests, ("Retry-After", "60"));
+        Check("a 429 with Retry-After is a rate limit too", retry.Contains("limit") && retry.Contains("after"), retry);
+        string bare = await CheckError(HttpStatusCode.TooManyRequests, ("X-RateLimit-Reset", "nonsense"));
+        Check("a rate limit without a usable time still reads well", bare.Contains("limit") && bare.Contains("later"), bare);
+        string forbidden = await CheckError(HttpStatusCode.Forbidden, ("X-RateLimit-Remaining", "12"));
+        Check("another 403 isn't called a rate limit", forbidden.Contains("403") && !forbidden.Contains("limit"), forbidden);
+        string down = await CheckError(HttpStatusCode.ServiceUnavailable);
+        Check("a GitHub outage isn't called a connection problem", down.Contains("503") && !down.Contains("internet"), down);
+        Check("no answer at all is a connection problem",
+            UpdateChecker.ExplainError(new HttpRequestException("No such host is known.")).Contains("internet connection"));
 
         // Downloads only from github.com.
         var elsewhere = new UpdateInfo(newer, "v", "", "https://example.com/CircularitySetup.exe", "");

@@ -20,9 +20,10 @@ internal sealed record DiagnosticItem(string Name, bool Ok, string Detail);
 /// </summary>
 internal static class Diagnostics
 {
-    public static Task<List<DiagnosticItem>> CollectAsync(FfmpegConverter? ffmpeg) => Task.Run(() => Collect(ffmpeg));
+    public static Task<List<DiagnosticItem>> CollectAsync(FfmpegConverter? ffmpeg, Settings? settings = null) =>
+        Task.Run(() => Collect(ffmpeg, settings));
 
-    private static List<DiagnosticItem> Collect(FfmpegConverter? ffmpeg)
+    private static List<DiagnosticItem> Collect(FfmpegConverter? ffmpeg, Settings? settings)
     {
         var items = new List<DiagnosticItem>
         {
@@ -35,12 +36,39 @@ internal static class Diagnostics
             ? new("FFmpeg", false, "Not found. Video and audio conversions won't work.")
             : new("FFmpeg", true, $"{FfmpegVersion(ffmpegPath)}, H.264 via {(ffmpeg!.UsesWindowsH264 ? "Windows Media Foundation" : "x264")}, at {ffmpegPath}"));
 
+        var libreOffice = LibreOffice.Find(settings?.LibreOfficePath, bypassCache: true);
+        bool useLibreOffice = settings?.UseLibreOffice ?? true;
+
         var office = new[] { ("Word", "Word.Application"), ("Excel", "Excel.Application"), ("PowerPoint", "PowerPoint.Application") }
             .Select(app => (app.Item1, Found: Type.GetTypeFromProgID(app.Item2) != null))
             .ToList();
         string apps = string.Join(", ", office.Select(a => $"{a.Item1} {(a.Found ? "found" : "missing")}"));
+        string officeMissingDetail = libreOffice != null && useLibreOffice
+            ? "Not found. LibreOffice can handle Word, Excel and PowerPoint files instead."
+            : "Not found. Install Microsoft Office or LibreOffice to convert Word, Excel and PowerPoint files.";
         items.Add(new("Microsoft Office", office.Any(a => a.Found),
-            office.Any(a => a.Found) ? $"{apps} ({OfficeProduct()})" : "Not found. Word, Excel and PowerPoint files can't be converted."));
+            office.Any(a => a.Found) ? $"{apps} ({OfficeProduct()})" : officeMissingDetail));
+
+        string libreOfficeDetail = libreOffice == null
+            ? "Not found (optional). Install it in Settings → Features → Extras to convert documents without Microsoft Office and unlock extra formats."
+            : $"{(libreOffice.Version != null ? $"LibreOffice {libreOffice.Version}" : "LibreOffice")} at {libreOffice.ExePath}{(useLibreOffice ? "" : " (turned off in Settings)")}";
+        items.Add(new("LibreOffice", true, libreOfficeDetail));
+
+        var tesseract = Tesseract.Find(settings?.TesseractPath, bypassCache: true);
+        bool useTextRecognition = settings?.UseTextRecognition ?? true;
+        string tesseractDetail;
+        if (tesseract == null)
+        {
+            tesseractDetail = "Not found (optional). Install it in Settings → Features → Extras to read text in pictures and scanned PDFs, and make scanned PDFs searchable.";
+        }
+        else
+        {
+            var langs = Tesseract.ListLanguages(tesseract.ExePath, bypassCache: true);
+            string name = tesseract.Version != null ? $"Tesseract {tesseract.Version}" : "Tesseract";
+            string langSummary = langs.Codes.Count > 0 ? string.Join(", ", langs.Codes) : "no languages found";
+            tesseractDetail = $"{name} at {tesseract.ExePath} ({langSummary}){(useTextRecognition ? "" : " (turned off in Settings)")}";
+        }
+        items.Add(new("Tesseract", true, tesseractDetail));
 
         string? webView = WebView2Version();
         items.Add(webView == null
@@ -51,6 +79,11 @@ internal static class Diagnostics
         items.Add(pdfium == null
             ? new("PDFium", false, "pdfium.dll is missing. PDF to image won't work; reinstalling should fix it.")
             : new("PDFium", true, pdfium));
+
+        string? qpdf = Qpdf.Version();
+        items.Add(qpdf == null
+            ? new("qpdf", false, "qpdf.exe is missing. Pages, Protect and Unlock won't work; reinstalling should fix it.")
+            : new("qpdf", true, qpdf));
 
         items.Add(new("Settings", true, Settings.FilePath));
         items.Add(new("Log", true, Log.FilePath));

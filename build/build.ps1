@@ -71,11 +71,17 @@ $artifacts = Join-Path $root "artifacts"
 $appDir = Join-Path $artifacts "Circularity"
 $installerDir = Join-Path $PSScriptRoot "installer"
 
-# 1. FFmpeg (slow the first time; reused afterwards).
+# 1. FFmpeg (slow the first time; reused afterwards) and qpdf.
 $ffmpeg = Join-Path $PSScriptRoot "ffmpeg\out\bin\ffmpeg.exe"
-if ($RebuildFfmpeg -or -not (Test-Path $ffmpeg)) {
+if ($RebuildFfmpeg -or -not (Test-Path -LiteralPath $ffmpeg)) {
     Step "Building FFmpeg"
     & (Join-Path $PSScriptRoot "ffmpeg\build-ffmpeg.ps1")
+}
+$qpdfOut = Join-Path $PSScriptRoot "qpdf\out"
+$qpdf = Join-Path $qpdfOut "qpdf.exe"
+if (-not (Test-Path -LiteralPath $qpdf)) {
+    Step "Downloading qpdf"
+    & (Join-Path $PSScriptRoot "qpdf\get-qpdf.ps1")
 }
 
 # 2. The app, with the .NET runtime bundled so users don't need to install it.
@@ -94,9 +100,12 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet msbuild failed to read Version." }
 $version = ($versionLines -join "`n").Trim()
 if (-not $version) { throw "Could not read Version from $project." }
 
-# 3. FFmpeg and the licences that must ship with everything bundled.
-Step "Adding FFmpeg and licences"
-Copy-Item $ffmpeg $appDir
+# 3. FFmpeg, qpdf and the licences that must ship with everything bundled.
+Step "Adding FFmpeg, qpdf and licences"
+Copy-Item -LiteralPath $ffmpeg -Destination $appDir
+$qpdfDest = Join-Path $appDir "qpdf"
+New-Item -ItemType Directory -Force -Path $qpdfDest | Out-Null
+Get-ChildItem -LiteralPath $qpdfOut -File | Copy-Item -Destination $qpdfDest
 $licenses = Join-Path $appDir "licenses"
 New-Item -ItemType Directory -Force $licenses | Out-Null
 Copy-Item (Join-Path $PSScriptRoot "ffmpeg\out\licenses\*") $licenses

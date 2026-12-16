@@ -64,6 +64,7 @@ public sealed class AppPathsTests : IDisposable
         Assert.Equal(Path.Combine(_local, "Circularity", "log.txt"), paths.LogFilePath);
         Assert.Equal(Path.Combine(_local, "Circularity", "crashes"), paths.CrashesFolder);
         Assert.Equal(Path.Combine(_local, "Circularity", "WebView2"), paths.WebView2Folder);
+        Assert.Equal(Path.Combine(_local, "Circularity", "LibreOffice"), paths.LibreOfficeFolder);
     }
 
     [Fact]
@@ -82,6 +83,7 @@ public sealed class AppPathsTests : IDisposable
         Assert.Equal(Path.Combine(expectedData, "log.txt"), paths.LogFilePath);
         Assert.Equal(Path.Combine(expectedData, "crashes"), paths.CrashesFolder);
         Assert.Equal(Path.Combine(expectedData, "WebView2"), paths.WebView2Folder);
+        Assert.Equal(Path.Combine(expectedData, "LibreOffice"), paths.LibreOfficeFolder);
         // The writability probe file must not be left behind.
         Assert.Equal(new[] { AppPaths.MarkerFileName }, Array.ConvertAll(Directory.GetFiles(appDir), Path.GetFileName));
     }

@@ -145,8 +145,8 @@
                     </ScrollViewer>
                 </TabItem>
 
-                <TabItem Header="Features">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <TabItem x:Name="FeaturesTab" Header="Features">
+                    <ScrollViewer x:Name="FeaturesScroll" VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="4,12,12,8">
                             <TextBlock Text="Save converted files" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" />
                             <RadioButton x:Name="SaveBesideRadio" Content="Next to the original" GroupName="SaveTo" />
@@ -166,6 +166,49 @@
                             <TextBlock Text="After conversion" FontSize="16" FontWeight="SemiBold" Margin="0,24,0,8" />
                             <CheckBox x:Name="CopyClipboardCheck" Content="Copy converted file(s) to clipboard" />
                             <TextBlock Text="The file itself is copied (like Ctrl+C in File Explorer), so you can paste it directly into another folder or app." Opacity="0.7" Margin="18,4,0,0" TextWrapping="Wrap" />
+
+                            <TextBlock x:Name="ExtrasHeading" Text="Extras" FontSize="16" FontWeight="SemiBold" Margin="0,24,0,8" />
+
+                            <TextBlock Text="LibreOffice" FontWeight="SemiBold" Margin="0,0,0,6" />
+                            <StackPanel x:Name="LibreOfficeFoundPanel" Visibility="Collapsed">
+                                <CheckBox x:Name="UseLibreOfficeCheck" Content="Use LibreOffice for documents" Click="UseLibreOffice_Click" />
+                                <TextBlock x:Name="LibreOfficeStatusText" Opacity="0.7" Margin="18,4,0,0" TextWrapping="Wrap" />
+                                <Button x:Name="ClearLibreOfficePathButton" Content="Use installed copy" Click="ClearLibreOfficePath_Click"
+                                        HorizontalAlignment="Left" Margin="18,8,0,0" Visibility="Collapsed" />
+                            </StackPanel>
+                            <StackPanel x:Name="LibreOfficeMissingPanel" Visibility="Collapsed">
+                                <TextBlock Text="LibreOffice is free and not part of Circularity. Installing it adds Word, Excel and PowerPoint files without Microsoft Office, plus ODT, RTF, EPUB, Visio, Publisher and Apple's Pages, Numbers and Keynote."
+                                           Opacity="0.7" TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Content="Get LibreOffice" Click="GetLibreOffice_Click" Margin="0,0,8,0" />
+                                    <Button Content="Locate…" Click="LocateLibreOffice_Click" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <TextBlock Text="Text recognition" FontWeight="SemiBold" Margin="0,16,0,6" />
+                            <StackPanel x:Name="TesseractFoundPanel" Visibility="Collapsed">
+                                <CheckBox x:Name="UseTextRecognitionCheck" Content="Recognise text in pictures and scans" Click="UseTextRecognition_Click" />
+                                <TextBlock x:Name="TesseractStatusText" Opacity="0.7" Margin="18,4,0,0" TextWrapping="Wrap" />
+                                <Button x:Name="ClearTesseractPathButton" Content="Use installed copy" Click="ClearTesseractPath_Click"
+                                        HorizontalAlignment="Left" Margin="18,8,0,0" Visibility="Collapsed" />
+                                <StackPanel x:Name="TesseractLanguagesSection" Margin="18,10,0,0">
+                                    <TextBlock Text="Languages" Opacity="0.75" Margin="0,0,0,4" />
+                                    <WrapPanel x:Name="TesseractLanguagesPanel" />
+                                    <TextBlock x:Name="TesseractNoLanguagesText"
+                                               Text="No language files were found in Tesseract's tessdata folder."
+                                               Opacity="0.7" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <TextBlock Text="To add a language, run Tesseract's installer again and tick it."
+                                               Opacity="0.65" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel x:Name="TesseractMissingPanel" Visibility="Collapsed">
+                                <TextBlock Text="Tesseract is free and not part of Circularity. Installing it reads the text in pictures and scanned PDFs, and makes scanned PDFs searchable."
+                                           Opacity="0.7" TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Content="Get Tesseract" Click="GetTesseract_Click" Margin="0,0,8,0" />
+                                    <Button Content="Locate…" Click="LocateTesseract_Click" />
+                                </StackPanel>
+                            </StackPanel>
 
                             <TextBlock Text="Updates" FontSize="16" FontWeight="SemiBold" Margin="0,24,0,8" />
                             <CheckBox x:Name="AutoCheckUpdatesCheck" Content="Automatically check for updates in the background" />

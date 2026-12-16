@@ -53,31 +53,39 @@ internal static class Previews
             Directory.CreateDirectory(folder);
             var actions = Formats.ActionsFor(new[] { "photo.jpg" }, (_, _) => true).Actions;
 
-            var variants = new (string Name, Settings Settings, bool Expanded)[]
+            var variants = new (string Name, Settings Settings, bool Expanded, string SampleFile)[]
             {
-                ("wheel-default", new Settings(), false),
-                ("wheel-more-open", new Settings(), true),
+                ("wheel-default", new Settings(), false, "photo.jpg"),
+                ("wheel-more-open", new Settings(), true, "photo.jpg"),
                 // Every image format turned on, plus four saved buttons: the arc's two rows.
-                ("wheel-crowded", Crowded(), true),
-                ("wheel-crowded-above", Crowded(), true),
-                ("wheel-more-open-light", new Settings { Theme = AppTheme.Light }, true),
-                ("wheel-more-open-above", new Settings(), true),
-                ("wheel-small-blue-60pct", new Settings { WheelSize = 200, AccentColor = "#3B82F6", Opacity = 0.6 }, false),
-                ("wheel-large-green", new Settings { WheelSize = 360, AccentColor = "#22C55E" }, true),
-                ("wheel-light", new Settings { Theme = AppTheme.Light }, false),
-                ("wheel-light-blue-60pct", new Settings { Theme = AppTheme.Light, AccentColor = "#3B82F6", Opacity = 0.6 }, false),
+                ("wheel-crowded", Crowded(), true, "photo.jpg"),
+                ("wheel-crowded-above", Crowded(), true, "photo.jpg"),
+                ("wheel-more-open-light", new Settings { Theme = AppTheme.Light }, true, "photo.jpg"),
+                ("wheel-more-open-above", new Settings(), true, "photo.jpg"),
+                ("wheel-small-blue-60pct", new Settings { WheelSize = 200, AccentColor = "#3B82F6", Opacity = 0.6 }, false, "photo.jpg"),
+                ("wheel-large-green", new Settings { WheelSize = 360, AccentColor = "#22C55E" }, true, "photo.jpg"),
+                ("wheel-light", new Settings { Theme = AppTheme.Light }, false, "photo.jpg"),
+                ("wheel-light-blue-60pct", new Settings { Theme = AppTheme.Light, AccentColor = "#3B82F6", Opacity = 0.6 }, false, "photo.jpg"),
+                ("wheel-pdf-more-open", new Settings(), true, "scan.pdf"),
+                ("wheel-pdf-more-open-light", new Settings { Theme = AppTheme.Light }, true, "scan.pdf"),
             };
             WindowHelpers.SuppressForeground = true;
-            foreach (var (name, settings, expanded) in variants)
+            foreach (var (name, settings, expanded, sampleFile) in variants)
             {
                 var view = new WheelView();
                 view.ApplySettings(settings);
                 view.ArcAbove = name.EndsWith("-above");
                 // A long name, to show it shortened in the middle.
-                view.SetActions(name.StartsWith("wheel-crowded") ? Formats.ActionsFor(new[] { "photo.jpg" }, (_, _) => true, settings).Actions : actions, "IMG_20250908_105605_Pro.jpg", "3.4 MB");
+                bool isPdf = sampleFile.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+                var wheelActions = isPdf
+                    ? Formats.ActionsFor(new[] { sampleFile }, (_, _) => true, settings).Actions
+                    : name.StartsWith("wheel-crowded")
+                        ? Formats.ActionsFor(new[] { sampleFile }, (_, _) => true, settings).Actions
+                        : actions;
+                view.SetActions(wheelActions, isPdf ? "quarterly-scan.pdf" : "IMG_20250908_105605_Pro.jpg", isPdf ? "4.2 MB" : "3.4 MB");
                 view.SetHot(expanded ? WheelView.MoreIndex : 1);
                 if (expanded && view.ArcOrder.Count > 0)
-                    view.SetHot(view.ArcOrder[^1]);
+                    view.SetHot(isPdf ? view.ArcOrder[0] : view.ArcOrder[^1]);
 
                 // Windows 11-like desktop backdrop: default blue wallpaper
                 var desktopBg = new Grid
@@ -164,6 +172,8 @@ internal static class Previews
 
             var sample = new[] { System.IO.Path.Combine(System.IO.Path.GetTempPath(), "holiday.png") };
             File.WriteAllBytes(sample[0], new byte[2_400_000]); // Only its name and size are shown.
+            string samplePdf = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "quarterly-report.pdf");
+            WriteSamplePagesPdf(samplePdf, 12);
             var gradient = new DrawingVisual();
             using (var dc = gradient.RenderOpen())
                 dc.DrawRectangle(new LinearGradientBrush(Colors.SkyBlue, Colors.DarkOrange, 30), null, new System.Windows.Rect(0, 0, 900, 600));
@@ -202,7 +212,24 @@ internal static class Previews
                 ("settings-general", theme => { var w = new SettingsWindow(new Settings { Theme = theme }); return OnTab(w, w.GeneralTab); }),
                 ("settings-gesture-apps", GestureApps),
                 ("settings-about", theme => { var w = new SettingsWindow(new Settings { Theme = theme }, null, new Circularity.Engine.FfmpegConverter()); return OnTab(w, w.AboutTab); }),
-                ("settings-features", theme => { var w = new SettingsWindow(new Settings { Theme = theme, OutputFolder = @"D:\Converted", CopyToClipboardOnFinish = true }); return OnTab(w, (TabItem)w.Tabs.Items[3]); }),
+                ("settings-features", theme => { var w = new SettingsWindow(new Settings { Theme = theme, OutputFolder = @"D:\Converted", CopyToClipboardOnFinish = true }); return OnTab(w, w.FeaturesTab); }),
+                ("settings-extras", theme =>
+                {
+                    var s = new Settings { Theme = theme, TextRecognitionLanguages = { "eng", "deu" } };
+                    var w = new SettingsWindow(s);
+                    w.ShowLibreOfficeState(new LibreOfficeInstallation(@"C:\Program Files\LibreOffice\program\soffice.exe", @"C:\Program Files\LibreOffice\program\soffice.com", "25.8.1"));
+                    w.ShowTesseractState(
+                        new TesseractInstallation(@"C:\Program Files\Tesseract-OCR\tesseract.exe", "5.5.3"),
+                        new TesseractLanguages(new[] { "chi_sim", "deu", "eng", "fra", "hin" }, HasOsd: true));
+                    return OnTab(w, w.FeaturesTab);
+                }),
+                ("settings-extras-missing", theme =>
+                {
+                    var w = new SettingsWindow(new Settings { Theme = theme });
+                    w.ShowLibreOfficeState(null);
+                    w.ShowTesseractState(null, null);
+                    return OnTab(w, w.FeaturesTab);
+                }),
                 ("settings-help", theme => { var w = new SettingsWindow(new Settings { Theme = theme }); return OnTab(w, (TabItem)w.Tabs.Items[4]); }),
                 ("welcome", theme => new WelcomeWindow(new Settings { Theme = theme })),
                 ("update", _ => { var w = new UpdateWindow(checkNow: false); w.ShowAvailable("0.5.0", SampleReleaseNotes); return w; }),
@@ -215,6 +242,16 @@ internal static class Previews
                 ("compress", _ => new CompressDialog(sample)),
                 ("compress-video", _ => new VideoCompressDialog(sample, new MediaInfo(TimeSpan.FromSeconds(151), 1920, 1080, 30, 12_000_000, true))),
                 ("compress-pdf", _ => new PdfCompressDialog(sample)),
+                ("protect", _ => new ProtectDialog(new[] { System.IO.Path.Combine(System.IO.Path.GetTempPath(), "report.docx") })),
+                ("unlock", _ => new UnlockDialog(new[] { System.IO.Path.Combine(System.IO.Path.GetTempPath(), "contract.pdf") })),
+                ("pages", _ =>
+                {
+                    var w = new PagesWindow(samplePdf);
+                    w.SelectIndices(2);
+                    w.RotateSelected(+90);
+                    w.SelectIndices(1, 2);
+                    return w;
+                }),
                 ("trim", _ => new TrimDialog("holiday.mp4", TimeSpan.FromSeconds(151.4), null,
                     _ => System.Threading.Tasks.Task.FromResult<System.Windows.Media.ImageSource?>(picture))),
                 ("crop", _ => new CropWindow(picture, "holiday.png", 1, 2)),
@@ -237,11 +274,19 @@ internal static class Previews
                         settingsWindow.GeneralScroll.ScrollToVerticalOffset(headingTop - 8);
                         settingsWindow.UpdateLayout();
                     }
+                    if ((name == "settings-extras" || name == "settings-extras-missing") && window is SettingsWindow extrasWindow)
+                    {
+                        double headingTop = extrasWindow.ExtrasHeading.TranslatePoint(new Point(), extrasWindow.FeaturesScroll).Y;
+                        extrasWindow.FeaturesScroll.ScrollToVerticalOffset(headingTop - 8);
+                        extrasWindow.UpdateLayout();
+                    }
                     // The About tab fills in once it has looked around the PC.
                     if (name == "settings-about")
                         Settle(2500);
                     if (name == "trim" || name.StartsWith("tutorial") || name == "welcome")
                         Settle(600); // Cut-point previews load, and wheels finish their opening animation.
+                    if (window is PagesWindow pagesWindow)
+                        WaitForPagesThumbnails(pagesWindow);
                     // The window's own backdrop (Mica) isn't part of its content, so paint a plain one behind it.
                     var backdrop = theme == AppTheme.Dark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3);
                     Save((FrameworkElement)window.Content, System.IO.Path.Combine(folder, $"{name}-{theme.ToString().ToLowerInvariant()}.png"),
@@ -250,6 +295,7 @@ internal static class Previews
                 }
             }
             File.Delete(sample[0]);
+            File.Delete(samplePdf);
 
             // The app icon at every size it's used, both versions, on light and dark, in a few accent colours.
             var sheet = new StackPanel();
@@ -290,6 +336,76 @@ internal static class Previews
             System.Windows.Threading.Dispatcher.PushFrame(frame);
             Thread.Sleep(5);
         }
+    }
+
+    private static void WaitForPagesThumbnails(PagesWindow window)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!window.AreVisibleThumbnailsLoaded && DateTime.UtcNow < deadline)
+            Settle(40);
+        // Let any final Render-priority bitmap updates flush to the visual tree.
+        Settle(120);
+    }
+
+    /// <summary>Builds a multi-page PDF with distinct banners, charts and a landscape sheet for UI previews.</summary>
+    private static void WriteSamplePagesPdf(string path, int count)
+    {
+        var builder = new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        var bold = builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.HelveticaBold);
+        var regular = builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+        var titles = new[]
+        {
+            "Overview", "Revenue", "Regional Mix", "Timeline", "Forecast", "Expenses",
+            "Headcount", "Retention", "Roadmap", "Milestones", "Risks", "Appendix",
+        };
+        var accents = new (byte R, byte G, byte B)[]
+        {
+            (0x4F, 0x46, 0xE5), (0x0E, 0xA5, 0xE9), (0x10, 0xB9, 0x81), (0xF5, 0x9E, 0x0B),
+            (0xEC, 0x48, 0x99), (0x8B, 0x5C, 0xF6), (0x06, 0xB6, 0xD4), (0xEF, 0x44, 0x44),
+            (0x14, 0xB8, 0xA6), (0x3B, 0x82, 0xF6), (0xD9, 0x77, 0x06), (0x64, 0x74, 0x8B),
+        };
+
+        for (int i = 0; i < count; i++)
+        {
+            bool landscape = i == 3;
+            double w = landscape ? 792 : 595;
+            double h = landscape ? 612 : 842;
+            var page = builder.AddPage(w, h);
+            var (r, g, b) = accents[i % accents.Length];
+
+            // Coloured top banner so every page looks visually distinct at thumbnail size.
+            page.SetTextAndFillColor(r, g, b);
+            page.DrawRectangle(new UglyToad.PdfPig.Core.PdfPoint(0, h - 130), w, 130, 0, fill: true);
+
+            page.SetTextAndFillColor(255, 255, 255);
+            page.AddText($"0{i + 1}".PadLeft(2)[^2..], 42, new UglyToad.PdfPig.Core.PdfPoint(44, h - 78), bold);
+            page.AddText(titles[i % titles.Length], 28, new UglyToad.PdfPig.Core.PdfPoint(116, h - 74), bold);
+
+            // Simple body content blocks / mini bar chart.
+            page.SetTextAndFillColor(36, 40, 48);
+            page.AddText("Q4 Summary Notes", 20, new UglyToad.PdfPig.Core.PdfPoint(44, h - 184), bold);
+            for (int line = 0; line < 4; line++)
+            {
+                double lineW = w - 88 - ((i * 37 + line * 53) % 160);
+                page.SetTextAndFillColor(200, 206, 214);
+                page.DrawRectangle(new UglyToad.PdfPig.Core.PdfPoint(44, h - 228 - line * 30), lineW, 14, 0, fill: true);
+            }
+
+            // Distinct bar chart heights per page.
+            double chartY = 120;
+            for (int bar = 0; bar < 5; bar++)
+            {
+                double barH = 70 + ((i * 41 + bar * 59) % 210);
+                double barW = (w - 140) / 5.0 - 16;
+                page.SetTextAndFillColor(r, g, b);
+                page.DrawRectangle(new UglyToad.PdfPig.Core.PdfPoint(54 + bar * (barW + 22), chartY), barW, barH, 0, fill: true);
+            }
+
+            page.SetTextAndFillColor(120, 126, 136);
+            page.AddText($"Page {i + 1} of {count}", 14, new UglyToad.PdfPig.Core.PdfPoint(44, 48), regular);
+        }
+
+        File.WriteAllBytes(path, builder.Build());
     }
 
     internal static void Save(FrameworkElement element, string path, Brush? background = null)

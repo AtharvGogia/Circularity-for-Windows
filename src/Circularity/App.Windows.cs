@@ -45,7 +45,7 @@ public partial class App
         string? report = null;
         try
         {
-            report = await Task.Run(async () => Diagnostics.Report(await Diagnostics.CollectAsync(_ffmpeg)));
+            report = await Task.Run(async () => Diagnostics.Report(await Diagnostics.CollectAsync(_ffmpeg, _settings)));
         }
         catch (Exception ex)
         {

@@ -116,6 +116,7 @@ internal sealed partial class FfmpegConverter : IConverter
         foreach (string arg in args)
             startInfo.ArgumentList.Add(arg);
         using var process = Process.Start(startInfo)!;
+        ChildProcessJob.Attach(process);
         // Read stderr concurrently so a hung ffmpeg can't block forever before WaitForExit times out.
         var stderr = process.StandardError.ReadToEndAsync();
         if (!process.WaitForExit(60_000))
@@ -143,6 +144,7 @@ internal sealed partial class FfmpegConverter : IConverter
             foreach (string arg in new[] { "-hide_banner", "-nostdin", "-i", path })
                 startInfo.ArgumentList.Add(arg);
             using var process = Process.Start(startInfo)!;
+            ChildProcessJob.Attach(process);
             var stderr = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(10_000))
             {
@@ -180,6 +182,7 @@ internal sealed partial class FfmpegConverter : IConverter
             foreach (string arg in new[] { "-hide_banner", "-encoders" })
                 startInfo.ArgumentList.Add(arg);
             using var process = Process.Start(startInfo)!;
+            ChildProcessJob.Attach(process);
             string list = process.StandardOutput.ReadToEnd();
             process.WaitForExit();
             return list;
@@ -306,6 +309,7 @@ internal sealed partial class FfmpegConverter : IConverter
         // 30 seconds, and a probe that's cancelled or runs out of time doesn't leave ffmpeg running.
         cancellationToken.ThrowIfCancellationRequested();
         using var process = Process.Start(startInfo)!;
+        ChildProcessJob.Attach(process);
         using var timeLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeLimit.CancelAfter(ProbeTimeLimit);
         try
@@ -579,6 +583,7 @@ internal sealed partial class FfmpegConverter : IConverter
         };
 
         process.Start();
+        ChildProcessJob.Attach(process);
         process.BeginErrorReadLine();
         process.BeginOutputReadLine();
 

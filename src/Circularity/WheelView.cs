@@ -19,8 +19,8 @@ namespace Circularity;
 ///
 /// The ring holds at most six buttons so each stays big enough to aim at. When there are more, five
 /// of them keep their place and the bottom slot becomes "More", which opens an arc of the rest just
-/// outside the disc. Past five there, a second arc opens around the first for up to six more; the
-/// wheel shows no more than that. Buttons that open a dialog (resize, crop,
+/// outside the disc. Past five there, a second arc opens around the first and the buttons are shared
+/// between the two, with the first always holding more; the wheel shows eleven there at most. Buttons that open a dialog (resize, crop,
 /// compress) only ever sit to the left of "More": on the ring's left side, or at the left end of a row.
 /// While a button is lit, the centre says in full what it does, so a long name can be shortened on
 /// the button itself.
@@ -57,14 +57,11 @@ internal sealed partial class WheelView : Canvas
     /// <summary>The widest the opened arc may be, so it never wraps back around the disc.</summary>
     private const double MaxExpansionSpan = 200;
 
-    /// <summary>Most buttons the first arc holds; past that, a second arc opens around it.</summary>
-    public const int FirstArcMax = 5;
+    /// <summary>Most buttons a single arc holds; past that, they're shared between two.</summary>
+    public const int SingleArcMax = 5;
 
-    /// <summary>Most buttons the second arc holds. The wheel shows no more than that.</summary>
-    public const int SecondArcMax = 6;
-
-    /// <summary>Most buttons the wheel shows behind More, both arcs together.</summary>
-    public const int MaxArcButtons = FirstArcMax + SecondArcMax;
+    /// <summary>Most buttons the wheel shows behind More, both arcs together (6 + 5).</summary>
+    public const int MaxArcButtons = 11;
 
     private static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     private static readonly Duration HoverIn = TimeSpan.FromMilliseconds(130);
@@ -209,6 +206,9 @@ internal sealed partial class WheelView : Canvas
 
     /// <summary>The arc's targets from its right end to its left end.</summary>
     public IReadOnlyList<int> ArcOrder => _arcTargets;
+
+    /// <summary>How many of <see cref="ArcOrder"/>, from the start, sit on the arc nearest the wheel.</summary>
+    public int FirstArcCount => _rowCount[0];
 
     /// <summary>
     /// Puts "More" at the top and opens its arc upwards, for when the wheel is too close to the bottom
@@ -635,6 +635,7 @@ internal sealed partial class WheelView : Canvas
     {
         WheelActionKind.Convert => $"Convert to {action.Label}",
         WheelActionKind.Combine => "Combine into one PDF",
+        WheelActionKind.Searchable => "Make searchable",
         _ when action.OpensDialog => $"{action.Label}…",
         _ => action.Label,
     };
@@ -930,16 +931,22 @@ internal sealed partial class WheelView : Canvas
     }
 
     /// <summary>
-    /// The first arc takes up to <see cref="FirstArcMax"/> buttons, in order; only past that does the
-    /// second arc open, for the rest (<see cref="Layout"/> has already left off any beyond
-    /// <see cref="SecondArcMax"/> there). Dialog buttons come last, so they end up at the left end.
+    /// How many buttons each arc gets. Up to <see cref="SingleArcMax"/> share one arc; past that they
+    /// split as evenly as they can with the first arc always holding more: 4+2, 4+3, 5+3, 5+4, 6+4, 6+5.
+    /// Dialog buttons come last, so they end up at the left end.
     /// </summary>
+    internal static (int First, int Second) RowsFor(int count)
+    {
+        if (count <= SingleArcMax)
+            return (count, 0);
+        int first = count / 2 + 1;
+        return (first, count - first);
+    }
+
     private void SplitRows()
     {
-        int count = _arcTargets.Length;
-        _arcRows = count > FirstArcMax ? 2 : 1;
-        _rowCount[0] = Math.Min(count, FirstArcMax);
-        _rowCount[1] = count - _rowCount[0];
+        (_rowCount[0], _rowCount[1]) = RowsFor(_arcTargets.Length);
+        _arcRows = _rowCount[1] > 0 ? 2 : 1;
     }
 
     private void BuildCenter()

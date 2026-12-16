@@ -94,7 +94,7 @@ internal partial class SettingsWindow : Window
             // Looking for FFmpeg, Office and the rest takes a moment, so only when the tab is first opened.
             if (e.Source == Tabs && Tabs.SelectedItem == AboutTab && _diagnostics == null)
             {
-                var items = await Diagnostics.CollectAsync(_ffmpeg);
+                var items = await Diagnostics.CollectAsync(_ffmpeg, _settings);
                 // Back on this window's thread, whatever thread the await resumed on.
                 Dispatcher.Invoke(() =>
                 {
@@ -103,7 +103,12 @@ internal partial class SettingsWindow : Window
                 });
             }
         };
-        Activated += (_, _) => BuildRecentlyIgnoredApps();
+        Activated += (_, _) =>
+        {
+            BuildRecentlyIgnoredApps();
+            RefreshLibreOffice(bypassCache: true);
+            RefreshTesseract(bypassCache: true);
+        };
 
         WheelStyleCombo.ItemsSource = Enum.GetValues<WheelStyle>();
         WheelStyleCombo.SelectionChanged += (_, _) => OnControlChanged();
@@ -189,6 +194,8 @@ internal partial class SettingsWindow : Window
         SaveBesideRadio.IsChecked = !SaveToFolderRadio.IsChecked;
         ShowChosenFolder();
         BuildWatchedFolders();
+        RefreshLibreOffice();
+        RefreshTesseract();
         SystemTheme.IsChecked = _settings.Theme == AppTheme.System;
         LightTheme.IsChecked = _settings.Theme == AppTheme.Light;
         DarkTheme.IsChecked = _settings.Theme == AppTheme.Dark;
@@ -492,6 +499,10 @@ internal partial class SettingsWindow : Window
                 : tooMany.Contains(id) ? $"Doesn't fit: the wheel holds {WheelView.MaxRingButtons - 1 + WheelView.MaxArcButtons}"
                 : action.Kind == WheelActionKind.Combine ? "When several files are dropped"
                 : action.Kind == WheelActionKind.Compress && _kind == FileKind.Document ? "For PDFs"
+                : action.Kind == WheelActionKind.Unlock ? (Engine.Qpdf.IsAvailable ? "For password-protected PDFs" : "Not available on this PC")
+                : action.Kind == WheelActionKind.Protect ? (Engine.Qpdf.IsAvailable ? "For PDFs and documents" : "Not available on this PC")
+                : action.Kind == WheelActionKind.Pages ? (Engine.Qpdf.IsAvailable ? "For single PDFs" : "Not available on this PC")
+                : action.Kind == WheelActionKind.Searchable ? (_canHandle("sample.pdf", new Engine.MakeSearchable()) ? "For PDFs" : "Not available on this PC")
                 : action.Kind == WheelActionKind.Convert && !Formats.Offers(_sample, action.Target!) ? $"Not for .{ext} files"
                 : "Not available on this PC";
             ButtonList.Children.Add(ButtonRow(action, where, i, all.Count, !hidden.Contains(id)));
@@ -648,7 +659,7 @@ internal partial class SettingsWindow : Window
         CopyDiagnosticsButton.IsEnabled = false;
         try
         {
-            var items = _diagnostics ?? await Diagnostics.CollectAsync(_ffmpeg);
+            var items = _diagnostics ?? await Diagnostics.CollectAsync(_ffmpeg, _settings);
             string report = await System.Threading.Tasks.Task.Run(() => Diagnostics.Report(items));
             Dispatcher.Invoke(() =>
             {
@@ -751,8 +762,11 @@ internal partial class SettingsWindow : Window
     {
         // Not preferences, so resetting shouldn't bring the welcome back or delete the user's buttons or watched folders.
         _settings = new Settings { WelcomeShown = _settings.WelcomeShown, Presets = _settings.Presets, WatchedFolders = _settings.WatchedFolders };
-        LoadControls();
+        Engine.LibreOffice.InvalidateCache();
+        Engine.Tesseract.InvalidateCache();
+        _diagnostics = null;
         Publish();
+        LoadControls();
     }
 
     private void Done_Click(object sender, RoutedEventArgs e) => Close();

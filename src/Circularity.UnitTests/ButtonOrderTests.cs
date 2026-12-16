@@ -111,8 +111,21 @@ public class ButtonOrderTests
         var actions = Enumerable.Range(0, 10).Select(i => new WheelAction(WheelActionKind.Convert, $"F{i}", "", $"f{i}")).ToArray();
         var (_, arc) = WheelView.Layout(actions);
         Assert.Equal(5, arc.Length); // 5 on the ring + More, 5 in the first arc: no second arc needed
-        Assert.True(arc.Length <= WheelView.FirstArcMax);
+        Assert.True(arc.Length <= WheelView.SingleArcMax);
     }
+
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(2, 2, 0)]
+    [InlineData(5, 5, 0)]
+    [InlineData(6, 4, 2)]
+    [InlineData(7, 4, 3)]
+    [InlineData(8, 5, 3)]
+    [InlineData(9, 5, 4)]
+    [InlineData(10, 6, 4)]
+    [InlineData(11, 6, 5)]
+    public void CrowdedArcs_SplitEvenly_WithMoreInTheFirst(int count, int first, int second) =>
+        Assert.Equal((first, second), WheelView.RowsFor(count));
 
     [Fact]
     public void OlderSettings_AdaptByDefault_AndRoundTrip()

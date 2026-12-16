@@ -55,6 +55,12 @@ internal static class Program
             return 0;
         }
 
+        // Built with --artifacts-path, the tests run from outside the repository, where the app wouldn't
+        // find the downloaded qpdf. They're started from the repository's folder, so point at it.
+        string devQpdf = Path.GetFullPath(Path.Combine("build", "qpdf", "out", "qpdf.exe"));
+        if (Qpdf.Locate() == null && File.Exists(devQpdf))
+            Environment.SetEnvironmentVariable("QPDF_PATH", devQpdf);
+
         var ffmpeg = new FfmpegConverter();
         if (ffmpeg.FfmpegPath == null)
         {
@@ -87,7 +93,13 @@ internal static class Program
             File.WriteAllText(unknown, "a format nothing understands");
 
             using var webPdf = new WebPdfConverter();
-            using var queue = new ConversionQueue(new IConverter[] { new ImageConverter(ffmpeg), ffmpeg, new PdfConverter(), webPdf, new OfficeConverter() });
+            var office = new OfficeConverter();
+            var libreOffice = new LibreOfficeConverter();
+            var slides = new SlidesConverter(new IConverter[] { office, libreOffice });
+            var protect = new PdfProtectConverter(new IConverter[] { webPdf, office, libreOffice });
+            var pages = new PdfPagesConverter();
+            var ocr = new OcrConverter();
+            using var queue = new ConversionQueue(new IConverter[] { new ImageConverter(ffmpeg), ffmpeg, new PdfConverter(ocr), webPdf, office, libreOffice, slides, protect, pages, ocr });
 
             // 1. Every supported conversion succeeds and produces a file FFmpeg can read back.
             var cases = new (string Input, string[] Targets)[]
@@ -128,6 +140,9 @@ internal static class Program
 
             // 4. Documents.
             await DocumentChecks(queue, dir, image);
+            await LibreOfficeChecks(dir);
+            await OcrSmokeTests.Run(dir, Check);
+            await SlidesChecks(dir);
             await AppleFormatChecks(queue, ffmpeg.FfmpegPath, dir);
             await CompressAndTrimChecks(queue, ffmpeg, dir, longVideo, audio, photo);
             await SvgChecks(queue, dir);
@@ -436,10 +451,957 @@ internal static class Program
             string pptx = Offer("a.pptx");
             Check("wheel offers PDF for a .pptx", pptx.Contains("PDF"), pptx);
         }
-        string mixed = Offer("a.pdf", "b.xlsx");
+        string mixed = Offer("a.pdf", "b.pub");
         Check("documents with nothing in common don't blame Office", mixed.StartsWith("No format in common"), mixed);
 
+        await ProtectAndUnlockChecks(queue, dir, image, mdPdf.OutputPath!, txtPdf.OutputPath!, markdown, Marker);
+        await PdfPagesChecks(queue, dir);
         WheelButtonChecks();
+    }
+
+    /// <summary>
+    /// End-to-end qpdf Protect and Unlock checks: encryption, verification, right/wrong passwords,
+    /// Unicode/quote passwords, protecting a non-PDF document, locked PDF friendly errors, tricky
+    /// file names, and live command-line inspection confirming passwords never appear in argv.
+    /// </summary>
+    private static async Task ProtectAndUnlockChecks(ConversionQueue queue, string dir, string image, string mdPdf, string txtPdf, string markdown, string marker)
+    {
+        if (!Qpdf.IsAvailable)
+        {
+            Check("qpdf is available", false, "qpdf.exe not found; run build\\qpdf\\get-qpdf.ps1");
+            return;
+        }
+        Console.WriteLine($"qpdf: {Qpdf.Version()}");
+
+        string pDir = Path.Combine(dir, "protect");
+        Directory.CreateDirectory(pDir);
+        async Task<ConversionJob> Do(string file, Operation op) => (await Run(queue, new[] { file }, op)).Jobs[0];
+        string Name(ConversionJob job) => job.State == JobState.Succeeded ? Path.GetFileName(job.OutputPath)! : $"{job.State}: {job.Error}";
+
+        // 1. Protect a 3-page PDF, inspecting the live qpdf process command line to confirm the password isn't there.
+        const string Password = "SentinelPassword-7f3a9c!";
+        string srcPdf = Path.Combine(pDir, "report.pdf");
+        File.Copy(mdPdf, srcPdf);
+        string? observedCommandLine = null;
+        Qpdf.OnProcessStarted = pid =>
+        {
+            observedCommandLine ??= TryReadProcessCommandLine(pid);
+        };
+        ConversionJob protectedJob;
+        try
+        {
+            protectedJob = await Do(srcPdf, new ProtectPdf(Password));
+        }
+        finally
+        {
+            Qpdf.OnProcessStarted = null;
+        }
+
+        bool protectOk = protectedJob.State == JobState.Succeeded
+            && Path.GetFileName(protectedJob.OutputPath) == "report (protected).pdf"
+            && PdfiumDocument.NeedsPassword(protectedJob.OutputPath!);
+        Check("protect: pdf is locked and named (protected)", protectOk, Name(protectedJob));
+        Check("protect: password never appears on qpdf command line",
+            observedCommandLine != null && observedCommandLine.Contains("@-") && !observedCommandLine.Contains(Password),
+            observedCommandLine ?? "(could not read command line)");
+
+        if (protectOk)
+        {
+            string lockedPdf = protectedJob.OutputPath!;
+
+            // Reopen with right vs wrong password.
+            bool rightOpens = false;
+            try
+            {
+                using var doc = PdfiumDocument.Open(lockedPdf, Password);
+                rightOpens = doc.PageCount == 3;
+            }
+            catch (Exception)
+            {
+            }
+            string? wrongError = null;
+            try
+            {
+                using var _ = PdfiumDocument.Open(lockedPdf, "wrong-password");
+            }
+            catch (InvalidOperationException ex)
+            {
+                wrongError = ex.Message;
+            }
+            bool checkRight = await PdfProtectConverter.CheckPasswordAsync(lockedPdf, Password, CancellationToken.None);
+            bool checkWrong = await PdfProtectConverter.CheckPasswordAsync(lockedPdf, "wrong-password", CancellationToken.None);
+            Check("protect: reopens with right password and rejects wrong one",
+                rightOpens && wrongError == "That isn't the right password for this PDF." && checkRight && !checkWrong,
+                $"rightOpens={rightOpens}, wrongErr={wrongError}, checkRight={checkRight}, checkWrong={checkWrong}");
+
+            // Wheel offers ONLY Unlock for a locked PDF.
+            var lockedButtons = Formats.ActionsFor(new[] { lockedPdf }, queue.CanHandle).Actions.Select(a => a.Id).ToArray();
+            Check("wheel offers only Unlock for a locked PDF", lockedButtons.SequenceEqual(new[] { "unlock" }), string.Join(" ", lockedButtons));
+
+            // Locked PDF dropped onto PNG, TXT, or Combine fails with the friendly message.
+            var lockedPng = await Do(lockedPdf, new ConvertTo("png"));
+            Check("locked pdf -> png fails with friendly message",
+                lockedPng.State == JobState.Failed && lockedPng.Error == "This PDF is password-protected. Use Unlock first.",
+                $"{lockedPng.State}: {lockedPng.Error}");
+
+            var lockedTxt = await Do(lockedPdf, new ConvertTo("txt"));
+            Check("locked pdf -> txt fails with friendly message",
+                lockedTxt.State == JobState.Failed && lockedTxt.Error == "This PDF is password-protected. Use Unlock first.",
+                $"{lockedTxt.State}: {lockedTxt.Error}");
+
+            var lockedCombine = (await Run(queue, new[] { image }, new CombineIntoPdf(new[] { image, lockedPdf }))).Jobs[0];
+            Check("combine with a locked pdf fails with friendly message",
+                lockedCombine.State == JobState.Failed && lockedCombine.Error == "This PDF is password-protected. Use Unlock first.",
+                $"{lockedCombine.State}: {lockedCombine.Error}");
+
+            // Unlock with wrong password fails cleanly.
+            var wrongUnlock = await Do(lockedPdf, new UnlockPdf("nope"));
+            Check("unlock: wrong password gives friendly message",
+                wrongUnlock.State == JobState.Failed && wrongUnlock.Error == "That isn't the right password for this PDF.",
+                $"{wrongUnlock.State}: {wrongUnlock.Error}");
+
+            // Unlock with right password preserves page count and text.
+            var rightUnlock = await Do(lockedPdf, new UnlockPdf(Password));
+            bool unlockOk = rightUnlock.State == JobState.Succeeded
+                && !PdfiumDocument.NeedsPassword(rightUnlock.OutputPath!)
+                && PdfPages(rightUnlock.OutputPath!) == 3
+                && PdfText(rightUnlock.OutputPath!).Contains(marker);
+            Check("unlock: preserves page count and text", unlockOk, Name(rightUnlock));
+        }
+
+        // 2. Password with quotes, apostrophes, accents and Japanese.
+        const string TrickyPassword = "p@ss \"quote\" 'apos' café 秘密";
+        string trickySrc = Path.Combine(pDir, "unicode-pw.pdf");
+        File.Copy(txtPdf, trickySrc);
+        var trickyProtected = await Do(trickySrc, new ProtectPdf(TrickyPassword));
+        bool trickyOk = false;
+        if (trickyProtected.State == JobState.Succeeded && PdfiumDocument.NeedsPassword(trickyProtected.OutputPath!))
+        {
+            var trickyUnlocked = await Do(trickyProtected.OutputPath!, new UnlockPdf(TrickyPassword));
+            trickyOk = trickyUnlocked.State == JobState.Succeeded && PdfText(trickyUnlocked.OutputPath!).Contains(marker);
+        }
+        Check("protect & unlock: quotes, accents and Japanese password", trickyOk, Name(trickyProtected));
+
+        // 3. Protect a non-PDF document (.md) -> becomes a locked PDF, original untouched.
+        string mdCopy = Path.Combine(pDir, "draft.md");
+        File.Copy(markdown, mdCopy);
+        string mdOriginalText = File.ReadAllText(mdCopy);
+        var mdProtected = await Do(mdCopy, new ProtectPdf("doc-secret"));
+        bool mdProtectOk = false;
+        if (mdProtected.State == JobState.Succeeded
+            && Path.GetFileName(mdProtected.OutputPath) == "draft (protected).pdf"
+            && PdfiumDocument.NeedsPassword(mdProtected.OutputPath!)
+            && File.ReadAllText(mdCopy) == mdOriginalText)
+        {
+            var mdUnlocked = await Do(mdProtected.OutputPath!, new UnlockPdf("doc-secret"));
+            mdProtectOk = mdUnlocked.State == JobState.Succeeded
+                && PdfPages(mdUnlocked.OutputPath!) == 3
+                && PdfText(mdUnlocked.OutputPath!).Contains(marker);
+        }
+        Check("protect: .md becomes a locked PDF and unlocks cleanly", mdProtectOk, Name(mdProtected));
+
+        // 4. Tricky file name: leading "-", apostrophe, spaces, accents.
+        string trickyFile = Path.Combine(pDir, "-O'Brien's résumé draft.pdf");
+        File.Copy(txtPdf, trickyFile);
+        var trickyNameProtected = await Do(trickyFile, new ProtectPdf("file-pass"));
+        bool trickyNameOk = false;
+        if (trickyNameProtected.State == JobState.Succeeded && PdfiumDocument.NeedsPassword(trickyNameProtected.OutputPath!))
+        {
+            var trickyNameUnlocked = await Do(trickyNameProtected.OutputPath!, new UnlockPdf("file-pass"));
+            trickyNameOk = trickyNameUnlocked.State == JobState.Succeeded && PdfText(trickyNameUnlocked.OutputPath!).Contains(marker);
+        }
+        Check("protect & unlock: leading '-', apostrophe, spaces, accents", trickyNameOk, Name(trickyNameProtected));
+    }
+
+    /// <summary>
+    /// End-to-end PDF Pages checks with real qpdf and PdfPig verification: reorder + rotate + delete,
+    /// rotating an already-rotated page, extraction, split per page / every N / single-part, cancel
+    /// cleanup, tricky filenames, owner-restricted PDFs, 300-page throughput, off-screen PagesWindow
+    /// interaction, and 500-page open latency.
+    /// </summary>
+    private static async Task PdfPagesChecks(ConversionQueue queue, string dir)
+    {
+        if (!Qpdf.IsAvailable)
+            return;
+
+        string pagesDir = Path.Combine(dir, "pages");
+        Directory.CreateDirectory(pagesDir);
+        async Task<ConversionJob> Do(string file, Operation op) => (await Run(queue, new[] { file }, op)).Jobs[0];
+        string Name(ConversionJob job) => job.State == JobState.Succeeded ? Path.GetFileName(job.OutputPath)! : $"{job.State}: {job.Error}";
+
+        // Generate a 6-page PDF with distinct text and distinct page sizes.
+        var pageSizes = new (double W, double H)[]
+        {
+            (300, 400),
+            (500, 350),
+            (420, 595),
+            (360, 360),
+            (280, 500),
+            (612, 396),
+        };
+        var pageMarkers = new[] { "Marker-One", "Marker-Two", "Marker-Three", "Marker-Four", "Marker-Five", "Marker-Six" };
+        string deckPdf = Path.Combine(pagesDir, "deck.pdf");
+        BuildNumberedPdf(deckPdf, pageSizes, pageMarkers);
+
+        // 1. Reorder + rotate + delete, verified with PdfPig for text order, rotation and page sizes.
+        var plan = new[]
+        {
+            new PageRef(5, 90),  // Marker-Six, 612x396 rotated 90 -> 396x612
+            new PageRef(0, 180), // Marker-One, 300x400 rotated 180 -> 300x400
+            new PageRef(2, 0),   // Marker-Three, 420x595 rotated 0 -> 420x595
+            new PageRef(3, 270), // Marker-Four, 360x360 rotated 270 -> 360x360
+        };
+        var edited = await Do(deckPdf, new ArrangePages(plan));
+        bool editOk = false;
+        string editDetail = Name(edited);
+        if (edited.State == JobState.Succeeded && Path.GetFileName(edited.OutputPath) == "deck (edited).pdf")
+        {
+            using var doc = UglyToad.PdfPig.PdfDocument.Open(edited.OutputPath!);
+            var expectedText = new[] { "Marker-Six", "Marker-One", "Marker-Three", "Marker-Four" };
+            var expectedRot = new[] { 90, 180, 0, 270 };
+            var expectedSize = new (int W, int H)[] { (396, 612), (300, 400), (420, 595), (360, 360) };
+            if (doc.NumberOfPages == 4)
+            {
+                editOk = true;
+                for (int i = 0; i < 4; i++)
+                {
+                    var p = doc.GetPage(i + 1);
+                    bool textMatch = p.Text.Contains(expectedText[i]);
+                    bool rotMatch = p.Rotation.Value == expectedRot[i];
+                    bool sizeMatch = Math.Abs(p.Width - expectedSize[i].W) < 2 && Math.Abs(p.Height - expectedSize[i].H) < 2;
+                    if (!textMatch || !rotMatch || !sizeMatch)
+                    {
+                        editOk = false;
+                        editDetail = $"page {i + 1}: text='{p.Text.Trim()}', rot={p.Rotation.Value}, size={p.Width:0}x{p.Height:0}";
+                        break;
+                    }
+                }
+            }
+        }
+        Check("pages: reorder + rotate + delete verified with PdfPig", editOk, editDetail);
+
+        // 2. Rotating a page that already has /Rotate 90 adds relative clockwise rotation.
+        bool reRotateOk = false;
+        string reRotateDetail = "skipped";
+        if (editOk)
+        {
+            string rotatedSrc = edited.OutputPath!; // page 1 has /Rotate 90, page 2 has /Rotate 180
+            var reRotated = await Do(rotatedSrc, new ArrangePages(new[]
+            {
+                new PageRef(0, 90),  // 90 + 90 -> 180
+                new PageRef(1, 270), // 180 + 270 -> 90
+            }));
+            if (reRotated.State == JobState.Succeeded)
+            {
+                using var doc = UglyToad.PdfPig.PdfDocument.Open(reRotated.OutputPath!);
+                int r1 = doc.GetPage(1).Rotation.Value;
+                int r2 = doc.GetPage(2).Rotation.Value;
+                reRotateOk = r1 == 180 && r2 == 90;
+                reRotateDetail = $"rotations {r1}, {r2}";
+            }
+            else
+            {
+                reRotateDetail = Name(reRotated);
+            }
+        }
+        Check("pages: rotating already-rotated page is relative", reRotateOk, reRotateDetail);
+
+        // 3. Extraction writes "(pages).pdf" with selected pages in current order & rotation.
+        var extracted = await Do(deckPdf, new ArrangePages(new[] { new PageRef(4, 90), new PageRef(1, 0) }, Extract: true));
+        bool extractOk = false;
+        if (extracted.State == JobState.Succeeded && Path.GetFileName(extracted.OutputPath) == "deck (pages).pdf")
+        {
+            using var doc = UglyToad.PdfPig.PdfDocument.Open(extracted.OutputPath!);
+            extractOk = doc.NumberOfPages == 2
+                && doc.GetPage(1).Text.Contains("Marker-Five") && doc.GetPage(1).Rotation.Value == 90
+                && doc.GetPage(2).Text.Contains("Marker-Two") && doc.GetPage(2).Rotation.Value == 0;
+        }
+        Check("pages: extract selected writes (pages).pdf", extractOk, Name(extracted));
+
+        // 4. Split per page with reordered & rotated pages.
+        var splitOrder = new[]
+        {
+            new PageRef(5, 90),
+            new PageRef(0, 0),
+            new PageRef(1, 0),
+            new PageRef(2, 0),
+            new PageRef(3, 0),
+            new PageRef(4, 0),
+        };
+        var splitPerPage = await Do(deckPdf, new SplitPages(splitOrder, PagesPerFile: 1));
+        bool perPageOk = false;
+        if (splitPerPage.State == JobState.Succeeded && Directory.Exists(splitPerPage.OutputPath) && Path.GetFileName(splitPerPage.OutputPath) == "deck (split)")
+        {
+            var files = Directory.GetFiles(splitPerPage.OutputPath!, "*.pdf").Select(Path.GetFileName).OrderBy(n => n).ToArray();
+            var expectedNames = Enumerable.Range(1, 6).Select(i => $"deck {i:00}.pdf").ToArray();
+            if (files.SequenceEqual(expectedNames))
+            {
+                using var first = UglyToad.PdfPig.PdfDocument.Open(Path.Combine(splitPerPage.OutputPath!, "deck 01.pdf"));
+                perPageOk = first.NumberOfPages == 1 && first.GetPage(1).Text.Contains("Marker-Six") && first.GetPage(1).Rotation.Value == 90;
+            }
+        }
+        Check("pages: split one PDF per page", perPageOk, Name(splitPerPage));
+
+        // 5. Split every 4 pages on a 6-page PDF -> 4 + 2.
+        var splitFour = await Do(deckPdf, new SplitPages(Enumerable.Range(0, 6).Select(i => new PageRef(i)).ToArray(), PagesPerFile: 4));
+        bool splitFourOk = false;
+        if (splitFour.State == JobState.Succeeded && Directory.Exists(splitFour.OutputPath))
+        {
+            string f1 = Path.Combine(splitFour.OutputPath!, "deck 01-04.pdf");
+            string f2 = Path.Combine(splitFour.OutputPath!, "deck 05-06.pdf");
+            splitFourOk = File.Exists(f1) && File.Exists(f2)
+                && Directory.GetFiles(splitFour.OutputPath!, "*.pdf").Length == 2
+                && PdfPages(f1) == 4 && PdfPages(f2) == 2;
+        }
+        Check("pages: split every 4 pages (4 + 2)", splitFourOk, Name(splitFour));
+
+        // 6. Split giving one file produces a single file (no folder).
+        var splitOne = await Do(deckPdf, new SplitPages(Enumerable.Range(0, 6).Select(i => new PageRef(i)).ToArray(), PagesPerFile: 10));
+        Check("pages: split yielding one part writes one PDF",
+            splitOne.State == JobState.Succeeded && File.Exists(splitOne.OutputPath) && Path.GetFileName(splitOne.OutputPath) == "deck (split).pdf" && PdfPages(splitOne.OutputPath!) == 6,
+            Name(splitOne));
+
+        // 7. File name with apostrophe, accent and leading "-".
+        string trickyPdf = Path.Combine(pagesDir, "-O'Brien's résumé.pdf");
+        File.Copy(deckPdf, trickyPdf);
+        var trickyJob = await Do(trickyPdf, new ArrangePages(new[] { new PageRef(2, 90), new PageRef(0, 0) }));
+        bool trickyOk = false;
+        if (trickyJob.State == JobState.Succeeded)
+        {
+            using var doc = UglyToad.PdfPig.PdfDocument.Open(trickyJob.OutputPath!);
+            trickyOk = doc.NumberOfPages == 2 && doc.GetPage(1).Text.Contains("Marker-Three") && doc.GetPage(1).Rotation.Value == 90;
+        }
+        Check("pages: leading '-', apostrophe and accent filename", trickyOk, Name(trickyJob));
+
+        // 8. Owner-restricted PDF (--assemble=n, empty user password): qpdf allows rearranging it cleanly.
+        string restrictedPdf = Path.Combine(pagesDir, "restricted.pdf");
+        var restrictRes = await Qpdf.RunAsync(
+            new[] { "--encrypt", "", "owner-secret", "256", "--assemble=n", "--modify=none", "--", deckPdf, restrictedPdf },
+            CancellationToken.None,
+            TimeSpan.FromSeconds(30));
+        bool restrictedOk = false;
+        string restrictedDetail = $"encrypt exit {restrictRes.ExitCode}";
+        if (restrictRes.Succeeded && File.Exists(restrictedPdf))
+        {
+            var restrJob = await Do(restrictedPdf, new ArrangePages(new[] { new PageRef(1, 90), new PageRef(0, 0) }));
+            restrictedOk = restrJob.State == JobState.Succeeded && PdfPages(restrJob.OutputPath!) == 2;
+            restrictedDetail = Name(restrJob);
+        }
+        Check("pages: owner-restricted (--assemble=n) PDF handled cleanly", restrictedOk, restrictedDetail);
+
+        // 9. 300-page PDF arranged in reasonable time.
+        string pdf300 = Path.Combine(pagesDir, "big300.pdf");
+        BuildLargePdf(pdf300, 300);
+        var plan300 = Enumerable.Range(0, 300).Reverse().Select((src, idx) => new PageRef(src, idx % 50 == 0 ? 90 : 0)).ToArray();
+        var sw300 = Stopwatch.StartNew();
+        var job300 = await Do(pdf300, new ArrangePages(plan300));
+        sw300.Stop();
+        bool ok300 = false;
+        if (job300.State == JobState.Succeeded && sw300.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            using var doc = UglyToad.PdfPig.PdfDocument.Open(job300.OutputPath!);
+            ok300 = doc.NumberOfPages == 300
+                && doc.GetPage(1).Text.Contains("BigPage-300")
+                && doc.GetPage(1).Rotation.Value == 90
+                && doc.GetPage(300).Text.Contains("BigPage-1");
+        }
+        Check("pages: 300-page PDF arranged quickly", ok300, $"{sw300.ElapsedMilliseconds} ms, {Name(job300)}");
+
+        // 10. Cancelling a split leaves no output file, no split folder and no temp folder behind.
+        string cancelDir = Path.Combine(pagesDir, "cancel");
+        Directory.CreateDirectory(cancelDir);
+        string cancelPdf = Path.Combine(cancelDir, "cancel300.pdf");
+        File.Copy(pdf300, cancelPdf);
+        var tempBefore = Directory.GetDirectories(Path.GetTempPath(), "Circularity-pages-*").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        using (var cancelQueue = new ConversionQueue(new IConverter[] { new PdfPagesConverter() }, maxParallel: 1))
+        {
+            var started = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finished = new TaskCompletionSource<ConversionBatch>(TaskCreationOptions.RunContinuationsAsynchronously);
+            cancelQueue.BatchFinished += b => finished.TrySetResult(b);
+            Qpdf.OnProcessStarted = pid => started.TrySetResult(pid);
+            try
+            {
+                cancelQueue.Enqueue(new[] { cancelPdf }, new SplitPages(Enumerable.Range(0, 300).Select(i => new PageRef(i)).ToArray(), PagesPerFile: 1));
+                await started.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                cancelQueue.CancelAll();
+            }
+            finally
+            {
+                Qpdf.OnProcessStarted = null;
+            }
+            var cancelledJob = (await finished.Task.WaitAsync(TimeSpan.FromSeconds(30))).Jobs[0];
+            bool leftoverOut = Directory.GetFiles(cancelDir, "cancel300 (*").Length > 0
+                || Directory.GetDirectories(cancelDir, "cancel300*").Length > 0;
+            bool leftoverTmp = Directory.GetDirectories(Path.GetTempPath(), "Circularity-pages-*").Any(d => !tempBefore.Contains(d));
+            Check("pages: cancel leaves no output or temp files",
+                cancelledJob.State == JobState.Cancelled && !leftoverOut && !leftoverTmp,
+                $"state={cancelledJob.State}, leftoverOut={leftoverOut}, leftoverTmp={leftoverTmp}");
+        }
+
+        // 11. Off-screen PagesWindow interaction check + 500-page open-time measurement.
+        string pdf500 = Path.Combine(pagesDir, "big500.pdf");
+        BuildLargePdf(pdf500, 500);
+
+        bool uiOk = false;
+        string uiDetail = "";
+        long open500Ms = -1;
+        var sta = new Thread(() =>
+        {
+            bool prevSuppress = WindowHelpers.SuppressForeground;
+            WindowHelpers.SuppressForeground = true;
+            try
+            {
+                // Drive select / rotate / move / delete / save on the 6-page PDF.
+                var win = new PagesWindow(deckPdf)
+                {
+                    Left = -10000,
+                    Top = -10000,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                };
+                win.Show();
+                win.UpdateLayout();
+                win.SelectIndices(1, 3);     // pages 2 and 4 (0-based 1, 3)
+                win.RotateSelected(+90);     // both rotated 90
+                win.MoveSelectedBy(-1);      // [1(90), 0, 3(90), 2, 4, 5]
+                win.SelectIndices(5);        // page 6
+                win.DeleteSelected();        // [1(90), 0, 3(90), 2, 4]
+                win.CommitSave();
+
+                if (win.Result is ArrangePages { Extract: false } result)
+                {
+                    var expected = new[]
+                    {
+                        new PageRef(1, 90),
+                        new PageRef(0, 0),
+                        new PageRef(3, 90),
+                        new PageRef(2, 0),
+                        new PageRef(4, 0),
+                    };
+                    uiOk = result.Pages.SequenceEqual(expected);
+                    uiDetail = string.Join(", ", result.Pages.Select(p => $"{p.SourceIndex + 1}@{p.Rotation}"));
+                }
+                else
+                {
+                    uiDetail = $"unexpected result: {win.Result}";
+                }
+
+                // Measure time until PagesWindow is visible for a 500-page PDF.
+                var sw500 = Stopwatch.StartNew();
+                var bigWin = new PagesWindow(pdf500)
+                {
+                    Left = -10000,
+                    Top = -10000,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                };
+                bigWin.Show();
+                bigWin.UpdateLayout();
+                sw500.Stop();
+                open500Ms = sw500.ElapsedMilliseconds;
+                bigWin.Close();
+            }
+            catch (Exception ex)
+            {
+                uiDetail = ex.ToString();
+            }
+            finally
+            {
+                WindowHelpers.SuppressForeground = prevSuppress;
+            }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+
+        Check("pages UI: off-screen select/rotate/move/delete -> operation", uiOk, uiDetail);
+        Check("pages UI: 500-page PDF window opens under 1 second", open500Ms >= 0 && open500Ms < 1000, $"{open500Ms} ms");
+    }
+
+    private static void BuildNumberedPdf(string path, (double W, double H)[] sizes, string[] texts)
+    {
+        var builder = new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            var page = builder.AddPage(sizes[i].W, sizes[i].H);
+            page.AddText(texts[i], 20, new UglyToad.PdfPig.Core.PdfPoint(24, sizes[i].H - 48), font);
+        }
+        File.WriteAllBytes(path, builder.Build());
+    }
+
+    private static void BuildLargePdf(string path, int pageCount)
+    {
+        var builder = new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+        for (int i = 1; i <= pageCount; i++)
+        {
+            var page = builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+            if (i == 1 || i == pageCount || i % 50 == 0)
+                page.AddText($"BigPage-{i}", 18, new UglyToad.PdfPig.Core.PdfPoint(40, 760), font);
+        }
+        File.WriteAllBytes(path, builder.Build());
+    }
+
+    /// <summary>
+    /// Slides to pictures (via LibreOffice if installed): generates a 3-slide and 1-slide PPTX from
+    /// .fodp, renders to PNG/JPG at presentation width (1920..2560), and confirms cancellation leaves
+    /// nothing behind.
+    /// </summary>
+    private static async Task SlidesChecks(string dir)
+    {
+        var install = LibreOffice.Find(bypassCache: true);
+        if (install == null)
+        {
+            Console.WriteLine("skip Slides checks (LibreOffice not installed)");
+            return;
+        }
+
+        string sDir = Path.Combine(dir, "slides");
+        string profileDir = Path.Combine(sDir, "profile");
+        Directory.CreateDirectory(sDir);
+
+        string fodp3 = Path.Combine(sDir, "deck.fodp");
+        WriteSampleFodp(fodp3, "Slide One", "Slide Two", "Slide Three");
+        string fodp1 = Path.Combine(sDir, "single.fodp");
+        WriteSampleFodp(fodp1, "Only Slide");
+
+        var lo = new LibreOfficeConverter(enabled: true, profileFolder: profileDir);
+        string? pptx3 = ConvertFodpToPptx(install.RunnerPath, profileDir, fodp3, sDir);
+        string? pptx1 = ConvertFodpToPptx(install.RunnerPath, profileDir, fodp1, sDir);
+        if (pptx3 == null || pptx1 == null)
+        {
+            Check("slides: generate sample pptx from .fodp", false, "LibreOffice didn't produce sample .pptx");
+            return;
+        }
+
+        var slides = new SlidesConverter(new IConverter[] { lo });
+        using var slideQueue = new ConversionQueue(new IConverter[] { slides }, maxParallel: 1);
+
+        // 1. 3-slide PPTX -> "deck (slides)" folder with 3 PNGs, longest side 1920..2560.
+        var multi = (await Run(slideQueue, new[] { pptx3 }, new ConvertTo("png"))).Jobs[0];
+        string[] multiPngs = multi.State == JobState.Succeeded && Directory.Exists(multi.OutputPath)
+            ? Directory.GetFiles(multi.OutputPath!, "*.png").OrderBy(p => p).ToArray()
+            : Array.Empty<string>();
+        bool multiWidthsOk = multiPngs.Length == 3 && multiPngs.All(p =>
+        {
+            var (w, h) = ImageConverter.ReadSize(p);
+            int longest = Math.Max(w, h);
+            return longest is >= 1920 and <= 2560;
+        });
+        Check("slides: 3-slide pptx -> (slides) folder at 1920..2560 px",
+            multi.State == JobState.Succeeded
+            && Path.GetFileName(multi.OutputPath) == "deck (slides)"
+            && multiWidthsOk
+            && InkFraction(multiPngs[0]) > 0.001,
+            multi.State == JobState.Succeeded
+                ? $"{Path.GetFileName(multi.OutputPath)}: {string.Join(", ", multiPngs.Select(p => $"{Path.GetFileName(p)} ({ImageConverter.ReadSize(p).Width}x{ImageConverter.ReadSize(p).Height})"))}"
+                : $"{multi.State}: {multi.Error}");
+
+        // 2. 1-slide PPTX -> single file "single.jpg" (no folder).
+        var single = (await Run(slideQueue, new[] { pptx1 }, new ConvertTo("jpg"))).Jobs[0];
+        bool singleOk = single.State == JobState.Succeeded
+            && File.Exists(single.OutputPath)
+            && Path.GetFileName(single.OutputPath) == "single.jpg"
+            && Math.Max(ImageConverter.ReadSize(single.OutputPath!).Width, ImageConverter.ReadSize(single.OutputPath!).Height) is >= 1920 and <= 2560;
+        Check("slides: 1-slide pptx -> single jpg file",
+            singleOk,
+            single.State == JobState.Succeeded
+                ? $"{Path.GetFileName(single.OutputPath)} ({ImageConverter.ReadSize(single.OutputPath!).Width}x{ImageConverter.ReadSize(single.OutputPath!).Height})"
+                : $"{single.State}: {single.Error}");
+
+        // 3. Cancelling mid-job leaves no output file, no (slides) folder, and no temp folder behind.
+        string cancelDir = Path.Combine(sDir, "cancel");
+        string cancelProfile = Path.Combine(cancelDir, "profile");
+        Directory.CreateDirectory(cancelDir);
+        string cancelDeck = Path.Combine(cancelDir, "cancel-deck.pptx");
+        File.Copy(pptx3, cancelDeck);
+
+        var tempDirsBefore = Directory.GetDirectories(Path.GetTempPath(), "Circularity-slides-*").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var startedPid = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelLo = new LibreOfficeConverter(enabled: true, profileFolder: cancelProfile)
+        {
+            OnProcessStarted = pid => startedPid.TrySetResult(pid),
+        };
+        using var cancelQueue = new ConversionQueue(new IConverter[] { new SlidesConverter(new IConverter[] { cancelLo }) }, maxParallel: 1);
+        var cancelFinished = new TaskCompletionSource<ConversionBatch>(TaskCreationOptions.RunContinuationsAsynchronously);
+        cancelQueue.BatchFinished += b => cancelFinished.TrySetResult(b);
+        cancelQueue.Enqueue(new[] { cancelDeck }, new ConvertTo("png"));
+
+        await startedPid.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.Delay(250);
+        cancelQueue.CancelAll();
+        var cancelledJob = (await cancelFinished.Task.WaitAsync(TimeSpan.FromSeconds(30))).Jobs[0];
+
+        bool leftoverOutput = Directory.GetFiles(cancelDir, "cancel-deck*.png").Length > 0
+            || Directory.GetDirectories(cancelDir, "cancel-deck*").Length > 0;
+        bool leftoverTemp = Directory.GetDirectories(Path.GetTempPath(), "Circularity-slides-*")
+            .Any(d => !tempDirsBefore.Contains(d));
+        Check("slides: cancel leaves no output or temp files behind",
+            cancelledJob.State == JobState.Cancelled && !leftoverOutput && !leftoverTemp,
+            $"state {cancelledJob.State}, leftoverOutput={leftoverOutput}, leftoverTemp={leftoverTemp}");
+    }
+
+    private static void WriteSampleFodp(string path, params string[] slideTitles)
+    {
+        var pages = string.Join("\n", slideTitles.Select((title, i) => $"""
+                  <draw:page draw:name="page{i + 1}" draw:master-page-name="Default">
+                    <draw:frame svg:width="22cm" svg:height="4cm" svg:x="3cm" svg:y="5cm">
+                      <draw:text-box>
+                        <text:p text:style-name="P1">{System.Security.SecurityElement.Escape(title)}</text:p>
+                      </draw:text-box>
+                    </draw:frame>
+                  </draw:page>
+            """));
+        string xml = $"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <office:document
+              xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+              xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+              xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+              xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+              xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
+              xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+              office:version="1.2"
+              office:mimetype="application/vnd.oasis.opendocument.presentation">
+              <office:automatic-styles>
+                <style:page-layout style:name="PM1">
+                  <style:page-layout-properties fo:page-width="28cm" fo:page-height="15.75cm" style:print-orientation="landscape"/>
+                </style:page-layout>
+                <style:style style:name="P1" style:family="paragraph">
+                  <style:text-properties fo:font-size="44pt" fo:color="#111111" fo:font-weight="bold"/>
+                </style:style>
+              </office:automatic-styles>
+              <office:master-styles>
+                <style:master-page style:name="Default" style:page-layout-name="PM1"/>
+              </office:master-styles>
+              <office:body>
+                <office:presentation>
+            {pages}
+                </office:presentation>
+              </office:body>
+            </office:document>
+            """;
+        File.WriteAllText(path, xml, new System.Text.UTF8Encoding(false));
+    }
+
+    private static string? ConvertFodpToPptx(string runnerPath, string profileFolder, string fodpPath, string outDir)
+    {
+        LibreOfficeConverter.EnsureProfileSecurity(profileFolder);
+        string profileUri = new Uri(Path.GetFullPath(profileFolder)).AbsoluteUri;
+        var startInfo = new ProcessStartInfo(runnerPath)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (string arg in new[] { $"-env:UserInstallation={profileUri}", "--headless", "--invisible", "--norestore", "--nologo", "--nodefault", "--nolockcheck", "--convert-to", "pptx", "--outdir", outDir, fodpPath })
+            startInfo.ArgumentList.Add(arg);
+        using var job = ChildProcessJob.TryCreate();
+        using var process = Process.Start(startInfo);
+        if (process == null)
+            return null;
+        job?.TryAssign(process);
+        var outTask = process.StandardOutput.ReadToEndAsync();
+        var errTask = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(60_000))
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch
+            {
+            }
+            return null;
+        }
+        Task.WaitAll(new Task[] { outTask, errTask }, 5000);
+        string expected = Path.Combine(outDir, Path.GetFileNameWithoutExtension(fodpPath) + ".pptx");
+        return process.ExitCode == 0 && File.Exists(expected) ? expected : null;
+    }
+
+    /// <summary>Reads the command line of a live process via NtQueryInformationProcess (ProcessCommandLineInformation).</summary>
+    private static string? TryReadProcessCommandLine(int pid)
+    {
+        const int ProcessCommandLineInformation = 60;
+        const uint ProcessQueryLimitedInformation = 0x1000;
+        IntPtr handle = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+        if (handle == IntPtr.Zero)
+            return null;
+        try
+        {
+            int size = 8192;
+            IntPtr buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(size);
+            try
+            {
+                int status = NtQueryInformationProcess(handle, ProcessCommandLineInformation, buffer, size, out _);
+                if (status != 0)
+                    return null;
+                ushort length = (ushort)System.Runtime.InteropServices.Marshal.ReadInt16(buffer);
+                IntPtr strPtr = System.Runtime.InteropServices.Marshal.ReadIntPtr(buffer, IntPtr.Size);
+                return length == 0 || strPtr == IntPtr.Zero
+                    ? ""
+                    : System.Runtime.InteropServices.Marshal.PtrToStringUni(strPtr, length / 2);
+            }
+            finally
+            {
+                System.Runtime.InteropServices.Marshal.FreeHGlobal(buffer);
+            }
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, bool inheritHandle, int processId);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [System.Runtime.InteropServices.DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr processHandle, int processInformationClass, IntPtr processInformation, int processInformationLength, out int returnLength);
+
+    /// <summary>
+    /// End-to-end LibreOffice checks in a queue WITHOUT OfficeConverter so Microsoft Office can't
+    /// mask anything: format conversions, CSV round trip, garbage input rejection, concurrent jobs,
+    /// mid-job cancellation, external-image blocking, and spaces/non-ASCII input paths.
+    /// </summary>
+    private static async Task LibreOfficeChecks(string dir)
+    {
+        var install = LibreOffice.Find(bypassCache: true);
+        if (install == null)
+        {
+            Console.WriteLine("skip LibreOffice checks (LibreOffice not installed)");
+            return;
+        }
+        Console.WriteLine($"LibreOffice: {install.Version ?? "unknown"} at {install.ExePath}");
+
+        string loDir = Path.Combine(dir, "libreoffice");
+        string profileDir = Path.Combine(loDir, "profile");
+        Directory.CreateDirectory(loDir);
+
+        var converter = new LibreOfficeConverter(enabled: true, profileFolder: profileDir);
+        using var loQueue = new ConversionQueue(new IConverter[] { converter }, maxParallel: 2);
+
+        async Task<ConversionJob> Convert(string file, string target) => (await Run(loQueue, new[] { file }, new ConvertTo(target))).Jobs[0];
+        string Name(ConversionJob job) => job.State == JobState.Succeeded ? Path.GetFileName(job.OutputPath)! : $"{job.State}: {job.Error}";
+        bool IsZip(string path) => File.Exists(path) && File.ReadAllBytes(path) is { Length: >= 4 } b && b.AsSpan(0, 4).SequenceEqual(new byte[] { 0x50, 0x4B, 0x03, 0x04 });
+
+        const string Marker = "Pineapple";
+        string rtf = Path.Combine(loDir, "letter.rtf");
+        File.WriteAllText(rtf, $"{{\\rtf1\\ansi{{\\fonttbl{{\\f0 Calibri;}}}}\\f0\\fs24 A letter about a {Marker}.\\par}}");
+
+        // 1. rtf -> docx, then docx -> pdf / odt / epub / txt / rtf.
+        var rtfDocx = await Convert(rtf, "docx");
+        bool docxOk = rtfDocx.State == JobState.Succeeded && IsZip(rtfDocx.OutputPath!);
+        Check("LibreOffice: rtf -> docx", docxOk, Name(rtfDocx));
+        if (docxOk)
+        {
+            string docx = rtfDocx.OutputPath!;
+
+            var docxPdf = await Convert(docx, "pdf");
+            Check("LibreOffice: docx -> pdf", docxPdf.State == JobState.Succeeded && PdfText(docxPdf.OutputPath!).Contains(Marker), Name(docxPdf));
+
+            var docxOdt = await Convert(docx, "odt");
+            bool odtOk = false;
+            if (docxOdt.State == JobState.Succeeded && IsZip(docxOdt.OutputPath!))
+            {
+                using var archive = System.IO.Compression.ZipFile.OpenRead(docxOdt.OutputPath!);
+                var content = archive.GetEntry("content.xml");
+                if (content != null)
+                {
+                    using var reader = new StreamReader(content.Open());
+                    odtOk = reader.ReadToEnd().Contains(Marker);
+                }
+            }
+            Check("LibreOffice: docx -> odt", odtOk, Name(docxOdt));
+
+            var docxEpub = await Convert(docx, "epub");
+            Check("LibreOffice: docx -> epub", docxEpub.State == JobState.Succeeded && IsZip(docxEpub.OutputPath!), Name(docxEpub));
+
+            var docxTxt = await Convert(docx, "txt");
+            Check("LibreOffice: docx -> txt", docxTxt.State == JobState.Succeeded && File.ReadAllText(docxTxt.OutputPath!).Contains(Marker), Name(docxTxt));
+
+            var docxRtf = await Convert(docx, "rtf");
+            string rtfOut = docxRtf.State == JobState.Succeeded ? File.ReadAllText(docxRtf.OutputPath!) : "";
+            Check("LibreOffice: docx -> rtf", docxRtf.State == JobState.Succeeded && rtfOut.StartsWith(@"{\rtf", StringComparison.Ordinal) && rtfOut.Contains(Marker), Name(docxRtf));
+        }
+
+        // 2. CSV (semicolon, accents, quoted comma) -> xlsx -> csv round trip, plain cells unquoted.
+        string csvIn = Path.Combine(loDir, "people.csv");
+        File.WriteAllText(csvIn, "Name;City;Note\r\nRené;São Paulo;\"a, b\"\r\nAda;London;plain\r\n", new System.Text.UTF8Encoding(false));
+        var csvXlsx = await Convert(csvIn, "xlsx");
+        bool xlsxOk = csvXlsx.State == JobState.Succeeded && IsZip(csvXlsx.OutputPath!);
+        Check("LibreOffice: csv (semicolon, accents) -> xlsx", xlsxOk, Name(csvXlsx));
+        if (xlsxOk)
+        {
+            var xlsxCsv = await Convert(csvXlsx.OutputPath!, "csv");
+            string csvOut = xlsxCsv.State == JobState.Succeeded ? File.ReadAllText(xlsxCsv.OutputPath!) : "";
+            bool roundTripOk = xlsxCsv.State == JobState.Succeeded
+                && csvOut.Contains("René")
+                && csvOut.Contains("São Paulo")
+                && csvOut.Contains("\"a, b\"")
+                && csvOut.Contains("Ada,London,plain")
+                && !csvOut.Contains("\"Ada\"");
+            Check("LibreOffice: xlsx -> csv round trip (unquoted plain cells)", roundTripOk,
+                xlsxCsv.State == JobState.Succeeded ? csvOut.Replace("\r", "").Replace("\n", " | ") : Name(xlsxCsv));
+        }
+
+        // 3. Garbage .docx fails cleanly before LibreOffice runs and leaves no output.
+        string garbage = Path.Combine(loDir, "garbage.docx");
+        File.WriteAllText(garbage, "this is not a real docx file at all");
+        var garbagePdf = await Convert(garbage, "pdf");
+        Check("LibreOffice: garbage .docx fails cleanly",
+            garbagePdf.State == JobState.Failed && garbagePdf.Error?.Contains("damaged") == true && !File.Exists(Path.Combine(loDir, "garbage.pdf")),
+            $"{garbagePdf.State}: {garbagePdf.Error}");
+
+        // 4. Two jobs at once in a parallel queue both succeed (serialized safely through the semaphore).
+        string rtfA = Path.Combine(loDir, "pair-a.rtf");
+        string rtfB = Path.Combine(loDir, "pair-b.rtf");
+        File.WriteAllText(rtfA, @"{\rtf1\ansi First parallel document\par}");
+        File.WriteAllText(rtfB, @"{\rtf1\ansi Second parallel document\par}");
+        var parallelBatch = await Run(loQueue, new[] { rtfA, rtfB }, new ConvertTo("pdf"));
+        Check("LibreOffice: two jobs at once both succeed",
+            parallelBatch.Jobs.All(j => j.State == JobState.Succeeded)
+            && PdfText(parallelBatch.Jobs[0].OutputPath!).Contains("First")
+            && PdfText(parallelBatch.Jobs[1].OutputPath!).Contains("Second"),
+            string.Join(", ", parallelBatch.Jobs.Select(Name)));
+
+        // 5. Input path with spaces and non-ASCII characters.
+        string unicodeDir = Path.Combine(loDir, "Отчёты 报告 with spaces");
+        Directory.CreateDirectory(unicodeDir);
+        string unicodeRtf = Path.Combine(unicodeDir, "résumé draft.rtf");
+        File.Copy(rtf, unicodeRtf);
+        var unicodePdf = await Convert(unicodeRtf, "pdf");
+        Check("LibreOffice: spaces and non-ASCII input path",
+            unicodePdf.State == JobState.Succeeded && File.Exists(unicodePdf.OutputPath) && PdfText(unicodePdf.OutputPath!).Contains(Marker),
+            Name(unicodePdf));
+
+        // 6. A document whose picture is at http://127.0.0.1:<port>/ never contacts the listener.
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        int contacted = 0;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    using var client = await listener.AcceptTcpClientAsync();
+                    Interlocked.Increment(ref contacted);
+                }
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or System.Net.Sockets.SocketException)
+            {
+            }
+        });
+        string hostileOdt = Path.Combine(loDir, "hostile.odt");
+        WriteHostileOdt(hostileOdt, $"http://127.0.0.1:{port}/pixel.png");
+        var hostilePdf = await Convert(hostileOdt, "pdf");
+        await Task.Delay(300);
+        listener.Stop();
+        string hostileText = hostilePdf.State == JobState.Succeeded ? PdfText(hostilePdf.OutputPath!) : "";
+        Check("LibreOffice: linked web image is never fetched",
+            hostilePdf.State == JobState.Succeeded && hostileText.Contains("Kept") && Volatile.Read(ref contacted) == 0,
+            hostilePdf.State == JobState.Succeeded ? $"server contacted {contacted} time(s)" : Name(hostilePdf));
+
+        // 7. Cancelling mid-job stops the process we started and leaves no output or lingering profile lock.
+        string cancelDir = Path.Combine(loDir, "cancel");
+        string cancelProfile = Path.Combine(cancelDir, "profile");
+        Directory.CreateDirectory(cancelDir);
+        string cancelInput = Path.Combine(cancelDir, "cancel-me.rtf");
+        File.Copy(rtf, cancelInput);
+
+        var startedPid = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelConverter = new LibreOfficeConverter(enabled: true, profileFolder: cancelProfile)
+        {
+            OnProcessStarted = pid => startedPid.TrySetResult(pid),
+        };
+        using var cancelQueue = new ConversionQueue(new IConverter[] { cancelConverter }, maxParallel: 1);
+        var cancelFinished = new TaskCompletionSource<ConversionBatch>(TaskCreationOptions.RunContinuationsAsynchronously);
+        cancelQueue.BatchFinished += b => cancelFinished.TrySetResult(b);
+        cancelQueue.Enqueue(new[] { cancelInput }, new ConvertTo("pdf"));
+
+        int pid = await startedPid.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.Delay(300);
+        cancelQueue.CancelAll();
+        var cancelledBatch = await cancelFinished.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var cancelledJob = cancelledBatch.Jobs[0];
+
+        bool pidAlive = false;
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            pidAlive = !p.HasExited;
+        }
+        catch (ArgumentException)
+        {
+        }
+
+        // Wait briefly for OS handle release, then confirm our fresh profile isn't held by a lingering soffice.bin.
+        bool profileUnlocked = false;
+        for (int attempt = 0; attempt < 10 && !profileUnlocked; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(cancelProfile))
+                    Directory.Delete(cancelProfile, recursive: true);
+                profileUnlocked = true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                await Task.Delay(150);
+            }
+        }
+        bool cancelLeftovers = Directory.GetFiles(cancelDir, "cancel-me*.pdf").Length > 0;
+        Check("LibreOffice: cancel mid-job stops process and leaves no output",
+            cancelledJob.State == JobState.Cancelled && !pidAlive && profileUnlocked && !cancelLeftovers,
+            $"state {cancelledJob.State}, pidAlive {pidAlive}, profileUnlocked {profileUnlocked}, leftovers {cancelLeftovers}");
+    }
+
+    private static void WriteHostileOdt(string path, string imageUrl)
+    {
+        using var stream = File.Create(path);
+        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Create);
+        void Add(string name, string content, System.IO.Compression.CompressionLevel level = System.IO.Compression.CompressionLevel.Optimal)
+        {
+            var entry = archive.CreateEntry(name, level);
+            using var writer = new StreamWriter(entry.Open(), new System.Text.UTF8Encoding(false));
+            writer.Write(content);
+        }
+        Add("mimetype", "application/vnd.oasis.opendocument.text", System.IO.Compression.CompressionLevel.NoCompression);
+        Add("META-INF/manifest.xml", """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">
+              <manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/>
+              <manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>
+            </manifest:manifest>
+            """);
+        Add("content.xml", $"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <office:document-content
+              xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+              xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+              xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+              xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+              xmlns:xlink="http://www.w3.org/1999/xlink"
+              office:version="1.2">
+              <office:body>
+                <office:text>
+                  <text:p>Kept</text:p>
+                  <text:p>
+                    <draw:frame draw:name="RemotePic" text:anchor-type="as-char" svg:width="2cm" svg:height="2cm">
+                      <draw:image xlink:href="{imageUrl}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>
+                    </draw:frame>
+                  </text:p>
+                </office:text>
+              </office:body>
+            </office:document-content>
+            """);
     }
 
     /// <summary>
@@ -596,7 +1558,7 @@ internal static class Program
         string Tools(params string[] names) => string.Join(" ", Formats.ActionsFor(names, queue.CanHandle).Actions.Where(a => a.IsTool).Select(a => a.Label));
         Check("videos get Trim and Compress", Tools("a.mp4") is var v && v.Contains("Trim") && v.Contains("Compress"), Tools("a.mp4"));
         Check("audio gets Trim", Tools("a.mp3") == "Trim", Tools("a.mp3"));
-        Check("PDFs get Compress, Word files don't", Tools("a.pdf") == "Compress" && !Tools("a.docx").Contains("Compress"), $"pdf: {Tools("a.pdf")}; docx: {Tools("a.docx")}");
+        Check("PDFs get Compress, Word files don't", Tools("a.pdf").Contains("Compress") && !Tools("a.docx").Contains("Compress"), $"pdf: {Tools("a.pdf")}; docx: {Tools("a.docx")}");
         Check("a mix of photos and videos gets neither", !Tools("a.jpg", "b.mp4").Contains("Compress") && !Tools("a.jpg", "b.mp4").Contains("Trim"), Tools("a.jpg", "b.mp4"));
     }
 
@@ -817,7 +1779,7 @@ internal static class Program
             $"ring: {string.Join(" ", ring.Select(i => i >= 0 ? photo[i].Label : "More"))}; arc: {string.Join(" ", arc.Select(i => photo[i].Label))}");
 
         var all = Formats.AllButtonsFor(FileKind.Image, new Settings());
-        Check("settings list every image button", all.Count(a => a.Kind == WheelActionKind.Convert) == 9 && all.Any(a => a.Kind == WheelActionKind.Combine),
+        Check("settings list every image button", all.Count(a => a.Kind == WheelActionKind.Convert) == 10 && all.Any(a => a.Kind == WheelActionKind.Combine),
             string.Join(" ", all.Select(a => a.Label)));
 
         // Settings survive a save and load, presets and layouts included.

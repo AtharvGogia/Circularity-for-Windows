@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using Circularity.Engine;
 using Forms = System.Windows.Forms;
@@ -27,6 +28,8 @@ public partial class App : Application
     private WheelWindow? _wheel;
     private FfmpegConverter? _ffmpeg;
     private WebPdfConverter? _webPdf;
+    private LibreOfficeConverter? _libreOffice;
+    private OcrConverter? _ocr;
     private ConversionQueue? _queue;
     private Forms.NotifyIcon? _tray;
     private Forms.ToolStripMenuItem? _cancelItem;
@@ -108,8 +111,34 @@ public partial class App : Application
         if (!WebPdfConverter.IsAvailable)
             Log.Write("WebView2 runtime not found; Markdown/HTML/TXT to PDF is unavailable.");
 
+        _libreOffice = new LibreOfficeConverter(_settings.UseLibreOffice, _settings.LibreOfficePath);
+        if (_libreOffice.FindInstallation() is { } lo)
+            Log.Write($"Using LibreOffice {(lo.Version != null ? lo.Version + " " : "")}at {lo.ExePath}");
+
+        _ocr = new OcrConverter(_settings.UseTextRecognition, _settings.TesseractPath, _settings.TextRecognitionLanguages);
+        // Asking Tesseract for its version and languages starts it twice, so do that in the background:
+        // startup doesn't wait, and the answers are ready before the first wheel opens.
+        var ocr = _ocr;
+        _ = Task.Run(() =>
+        {
+            if (ocr.FindInstallation() is { } tess)
+                Log.Write($"Using Tesseract {(tess.Version != null ? tess.Version + " " : "")}at {tess.ExePath}{(ocr.IsAvailable ? "" : ", but it listed no languages")}");
+        });
+
+        if (Qpdf.Locate() is { } qpdfPath)
+            Log.Write($"Using qpdf at {qpdfPath}");
+        else
+            Log.Write("qpdf not found; Pages, Protect, Unlock and Searchable are unavailable.");
+
+        var office = new OfficeConverter();
+        var slides = new SlidesConverter(new IConverter[] { office, _libreOffice });
+        var protect = new PdfProtectConverter(new IConverter[] { _webPdf, office, _libreOffice });
+        var pages = new PdfPagesConverter();
+        var pdf = new PdfConverter(_ocr);
+
         // Order matters only where two could do the same job: the first that can, does.
-        _queue = new ConversionQueue(new IConverter[] { new ImageConverter(_ffmpeg), _ffmpeg, new PdfConverter(), _webPdf, new OfficeConverter() });
+        // LibreOffice sits after Microsoft Office so Office stays first for everything it already handles.
+        _queue = new ConversionQueue(new IConverter[] { new ImageConverter(_ffmpeg), _ffmpeg, pdf, _webPdf, office, _libreOffice, slides, protect, pages, _ocr });
         _queue.JobChanged += _ => Dispatcher.BeginInvoke(UpdateTrayStatus);
         _queue.BatchFinished += batch => Dispatcher.BeginInvoke(() => ReportBatch(batch));
 
@@ -210,6 +239,8 @@ public partial class App : Application
         _shiftEnabled = settings.ShiftTrigger;
         _gestureAppRules = new GestureAppRules(settings.GestureAppMode, settings.GestureApps);
         _wheel?.ApplySettings(settings);
+        _libreOffice?.Configure(settings.UseLibreOffice, settings.LibreOfficePath);
+        _ocr?.Configure(settings.UseTextRecognition, settings.TesseractPath, settings.TextRecognitionLanguages);
         Engine.OutputPaths.SaveTo = settings.OutputFolder;
         _folderWatcher?.Update(settings.WatchedFolders);
         UpdateHotkey();
