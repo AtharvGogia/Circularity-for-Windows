@@ -11,7 +11,7 @@ additional platforms).
 AI help is welcome when it follows the rules in [CONTRIBUTING.md](CONTRIBUTING.md#ai-assisted-contributions).
 Do not generate code for this repo with any of these models:
 
-- any GPT-6 model (every variant, such as GPT-6.2 Sol or GPT-6.3 Astra) or lower
+- GPT-6.0 in any variant (such as GPT-6.0 Astra or GPT-6.0 Sol) or lower. GPT-6.1 and later are fine
 - Gemini 3.8 Flash or lower
 - any Muse model except Muse Wonder Full
 - Claude Opus 5 or lower
