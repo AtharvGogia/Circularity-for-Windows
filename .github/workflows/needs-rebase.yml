@@ -1,0 +1,25 @@
+name: Label conflicting PRs
+
+on:
+  push:
+    branches: [main]
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  label-conflicts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update needs-rebase label
+        uses: eps1lon/actions-label-merge-conflict@v3
+        with:
+          dirtyLabel: needs-rebase
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          commentOnDirty: >-
+            This PR has merge conflicts with `main`. Please rebase your branch on `main` (or merge
+            `main` into it) to resolve them—the `needs-rebase` label will be removed automatically
+            once it is clean.
