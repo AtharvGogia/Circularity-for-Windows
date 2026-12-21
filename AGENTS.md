@@ -25,7 +25,7 @@ See `CLAUDE.md` for the build, test and full release rules.
 
 ## Merging: branch, pull request, squash
 - main is protected. Work on a branch, open a pull request to main, and merge only once the `ci-ok` check
-  is green. Merges are squash-only, the branch is deleted afterwards, and auto-merge is allowed.
+  is green. Merges are squash-only, the branch is deleted afterwards. No auto-merge: the owner merges, or says so.
 - `ci-ok` waits for every CI job: the app build and unit tests, the smoke tests, the format check, and both
   Workers' typecheck and tests. Add new jobs to its `needs` list rather than to the branch rules.
 - Only the owner can bypass the rules. Agents never push to main directly and never force-push.
