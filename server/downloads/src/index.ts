@@ -14,6 +14,7 @@ import { classify } from "./classify.ts";
 import { getReleases, latestFromRedirect } from "./github.ts";
 import { githubAssetUrl, parseDownloadPath, RELEASES_PAGE, resolveAsset, type DownloadRequest } from "./routes.ts";
 import { sampleSummary } from "./sample.ts";
+import { snapshotWinget } from "./winget.ts";
 import {
 	dailyQuery,
 	detailQuery,
@@ -143,7 +144,8 @@ async function summary(url: URL, ctx: ExecutionContext): Promise<Response> {
 	}
 
 	const body = { ...summarize(daily, detail, releases, days), error };
-	if (!error)
+	// Not cached when GitHub was unreachable, so Retry can pick up its recovery.
+	if (!error && body.github)
 		ctx.waitUntil(
 			caches.default
 				.put(cacheKey, new Response(JSON.stringify(body), { headers: { "cache-control": `max-age=${SUMMARY_TTL_S}` } }))
@@ -186,5 +188,10 @@ export default {
 		if (!req) return text("Not found", 404);
 		if (method !== "GET" && method !== "HEAD") return text("Method not allowed", 405, { allow: "GET, HEAD" });
 		return download(request, req, ctx);
+	},
+
+	async scheduled(_controller, _env, ctx) {
+		const releases = await getReleases(githubToken(), ctx);
+		await snapshotWinget(releases, env.WINGET_STATE, env.DOWNLOADS);
 	},
 } satisfies ExportedHandler;

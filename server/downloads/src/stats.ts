@@ -38,6 +38,29 @@ export function record(dataset: AnalyticsEngineDataset | undefined, e: DownloadE
 	}
 }
 
+/**
+ * Records a positive winget download delta from the hourly GitHub snapshot.
+ * Winget snapshots have no country or architecture, so those blobs are written as empty strings
+ * and excluded from the country and architecture breakdowns when summarizing. Never throws.
+ */
+export function recordWingetDelta(
+	dataset: AnalyticsEngineDataset | undefined,
+	version: string,
+	file: string,
+	delta: number,
+): void {
+	if (!Number.isFinite(delta) || delta <= 0) return;
+	try {
+		dataset?.writeDataPoint({
+			indexes: ["winget"],
+			blobs: ["winget", version, "setup", "", "", "SNAPSHOT", "download", "pinned", file],
+			doubles: [delta],
+		});
+	} catch {
+		// Analytics Engine unavailable or over its daily limit.
+	}
+}
+
 // ---- Reading -------------------------------------------------------------------------------------
 
 export interface DailyRow {
@@ -55,9 +78,14 @@ export interface DetailRow {
 	n: number;
 }
 
+// Gateway rows write doubles: [1]; hourly winget snapshot rows write doubles: [delta].
+// Analytics Engine defaults missing doubles on older rows to 0, so `if(double1 > 0, double1, 1)`
+// sums winget deltas by their value while keeping every gateway row (with or without double1) at 1.
+const WEIGHTED_COUNT = "SUM(_sample_interval * if(double1 > 0, double1, 1))";
+
 export function dailyQuery(): string {
 	return `SELECT intDiv(toUInt32(timestamp), 86400) * 86400 AS t, blob1 AS channel, blob7 AS traffic,
-		SUM(_sample_interval) AS n
+		${WEIGHTED_COUNT} AS n
 		FROM ${DATASET}
 		WHERE timestamp > NOW() - INTERVAL '90' DAY
 		GROUP BY t, channel, traffic
@@ -67,7 +95,7 @@ export function dailyQuery(): string {
 
 export function detailQuery(days: number): string {
 	if (!(WINDOWS as readonly number[]).includes(days)) throw new Error("Unsupported window");
-	return `SELECT blob5 AS country, blob2 AS version, blob3 AS kind, blob4 AS arch, SUM(_sample_interval) AS n
+	return `SELECT blob5 AS country, blob2 AS version, blob3 AS kind, blob4 AS arch, ${WEIGHTED_COUNT} AS n
 		FROM ${DATASET}
 		WHERE timestamp > NOW() - INTERVAL '${days}' DAY AND blob7 = 'download'
 		GROUP BY country, version, kind, arch
@@ -114,6 +142,8 @@ export interface Summary {
 export interface GitHubSummary {
 	fetchedAt: string;
 	total: number;
+	/** Downloads of the installer copies only winget links to; winget never passes through this gateway. */
+	winget: number;
 	releases: { version: string; publishedAt: string; downloads: number; assets: Count[] }[];
 }
 
@@ -175,10 +205,10 @@ export function summarize(
 		daily: series,
 		growth,
 		today: downloadsOn.get(todayStart) ?? 0,
-		countries: tally(details.map((r) => ({ key: r.country, n: r.n }))),
-		versions: tally(details.map((r) => ({ key: r.version, n: r.n }))),
-		arch: tally(details.map((r) => ({ key: r.arch, n: r.n }))),
-		kinds: tally(details.map((r) => ({ key: r.kind, n: r.n }))),
+		countries: tally(details.filter((r) => r.country !== "").map((r) => ({ key: r.country, n: r.n }))),
+		versions: tally(details.filter((r) => r.version !== "").map((r) => ({ key: r.version, n: r.n }))),
+		arch: tally(details.filter((r) => r.arch !== "").map((r) => ({ key: r.arch, n: r.n }))),
+		kinds: tally(details.filter((r) => r.kind !== "").map((r) => ({ key: r.kind, n: r.n }))),
 		github: releases ? githubSummary(releases) : null,
 	};
 }
@@ -193,6 +223,7 @@ export function githubSummary(releases: Releases): GitHubSummary {
 	return {
 		fetchedAt: new Date(releases.fetchedAt).toISOString(),
 		total: list.reduce((a, r) => a + r.downloads, 0),
+		winget: list.reduce((a, r) => a + r.assets.reduce((b, x) => b + (x.key.startsWith("winget-") ? x.n : 0), 0), 0),
 		releases: list,
 	};
 }
