@@ -198,6 +198,119 @@ internal sealed class Settings
         return copy;
     }
 
+    /// <summary>
+    /// Applies only the fields that changed between <paramref name="baseline"/> and <paramref name="edited"/>
+    /// onto a copy of <paramref name="current"/>, so changes made outside the editor (for example the usage
+    /// checkbox in Welcome, a new preset, or background update/usage state) are never overwritten.
+    /// </summary>
+    internal static Settings Merge(Settings current, Settings baseline, Settings edited)
+    {
+        var result = current.Clone();
+
+        if (edited.Version != baseline.Version)
+            result.Version = edited.Version;
+        if (edited.WheelSize != baseline.WheelSize)
+            result.WheelSize = edited.WheelSize;
+        if (edited.WheelStyle != baseline.WheelStyle)
+            result.WheelStyle = edited.WheelStyle;
+        if (!string.Equals(edited.AccentColor, baseline.AccentColor, StringComparison.Ordinal))
+            result.AccentColor = edited.AccentColor;
+        if (edited.AccentChosen != baseline.AccentChosen)
+            result.AccentChosen = edited.AccentChosen;
+        if (edited.Opacity != baseline.Opacity)
+            result.Opacity = edited.Opacity;
+        if (edited.Theme != baseline.Theme)
+            result.Theme = edited.Theme;
+        if (edited.RightClickTrigger != baseline.RightClickTrigger)
+            result.RightClickTrigger = edited.RightClickTrigger;
+        if (edited.ShiftTrigger != baseline.ShiftTrigger)
+            result.ShiftTrigger = edited.ShiftTrigger;
+        if (edited.GestureAppMode != baseline.GestureAppMode)
+            result.GestureAppMode = edited.GestureAppMode;
+        if (!edited.GestureApps.SequenceEqual(baseline.GestureApps))
+            result.GestureApps = new List<GestureApp>(edited.GestureApps);
+        if (edited.HotkeyEnabled != baseline.HotkeyEnabled)
+            result.HotkeyEnabled = edited.HotkeyEnabled;
+        if (edited.NotifyOnFinish != baseline.NotifyOnFinish)
+            result.NotifyOnFinish = edited.NotifyOnFinish;
+        if (edited.NotifyOnStart != baseline.NotifyOnStart)
+            result.NotifyOnStart = edited.NotifyOnStart;
+        if (!string.Equals(edited.OutputFolder, baseline.OutputFolder, StringComparison.Ordinal))
+            result.OutputFolder = edited.OutputFolder;
+        if (edited.CopyToClipboardOnFinish != baseline.CopyToClipboardOnFinish)
+            result.CopyToClipboardOnFinish = edited.CopyToClipboardOnFinish;
+        if (edited.UseLibreOffice != baseline.UseLibreOffice)
+            result.UseLibreOffice = edited.UseLibreOffice;
+        if (!string.Equals(edited.LibreOfficePath, baseline.LibreOfficePath, StringComparison.Ordinal))
+            result.LibreOfficePath = edited.LibreOfficePath;
+        if (edited.UseTextRecognition != baseline.UseTextRecognition)
+            result.UseTextRecognition = edited.UseTextRecognition;
+        if (!string.Equals(edited.TesseractPath, baseline.TesseractPath, StringComparison.Ordinal))
+            result.TesseractPath = edited.TesseractPath;
+        if (!edited.TextRecognitionLanguages.SequenceEqual(baseline.TextRecognitionLanguages, StringComparer.Ordinal))
+            result.TextRecognitionLanguages = new List<string>(edited.TextRecognitionLanguages);
+        if (edited.AutoCheckForUpdates != baseline.AutoCheckForUpdates)
+            result.AutoCheckForUpdates = edited.AutoCheckForUpdates;
+        if (edited.AutoCheckIntervalHours != baseline.AutoCheckIntervalHours)
+            result.AutoCheckIntervalHours = edited.AutoCheckIntervalHours;
+        if (!string.Equals(edited.LastNotifiedUpdate, baseline.LastNotifiedUpdate, StringComparison.Ordinal))
+            result.LastNotifiedUpdate = edited.LastNotifiedUpdate;
+        if (edited.ShareUsageCount != baseline.ShareUsageCount)
+            result.SetShareUsageCount(edited.ShareUsageCount);
+        if (edited.UsageChoiceMade != baseline.UsageChoiceMade)
+            result.UsageChoiceMade = edited.UsageChoiceMade;
+        if (edited.WelcomeShown != baseline.WelcomeShown)
+            result.WelcomeShown = edited.WelcomeShown;
+        if (!edited.Presets.SequenceEqual(baseline.Presets))
+            result.Presets = new List<Preset>(edited.Presets);
+        if (edited.AdaptToUse != baseline.AdaptToUse)
+            result.AdaptToUse = edited.AdaptToUse;
+        if (!UseCountsEqual(edited.UseCounts, baseline.UseCounts))
+            result.UseCounts = edited.UseCounts.ToDictionary(pair => pair.Key, pair => new Dictionary<string, int>(pair.Value));
+        if (!edited.WatchedFolders.SequenceEqual(baseline.WatchedFolders))
+            result.WatchedFolders = new List<WatchedFolder>(edited.WatchedFolders);
+        if (!ButtonLayoutsEqual(edited.ButtonLayouts, baseline.ButtonLayouts))
+            result.ButtonLayouts = edited.ButtonLayouts.ToDictionary(pair => pair.Key, pair => pair.Value.Clone());
+
+        return result;
+    }
+
+    private static bool UseCountsEqual(
+        Dictionary<string, Dictionary<string, int>> a,
+        Dictionary<string, Dictionary<string, int>> b)
+    {
+        if (a.Count != b.Count)
+            return false;
+        foreach (var (kind, countsA) in a)
+        {
+            if (!b.TryGetValue(kind, out var countsB) || countsA.Count != countsB.Count)
+                return false;
+            foreach (var (button, n) in countsA)
+            {
+                if (!countsB.TryGetValue(button, out int other) || n != other)
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool ButtonLayoutsEqual(
+        Dictionary<string, ButtonLayout> a,
+        Dictionary<string, ButtonLayout> b)
+    {
+        if (a.Count != b.Count)
+            return false;
+        foreach (var (kind, layoutA) in a)
+        {
+            if (!b.TryGetValue(kind, out var layoutB))
+                return false;
+            if (!layoutA.Order.SequenceEqual(layoutB.Order, StringComparer.Ordinal) ||
+                !layoutA.Hidden.SequenceEqual(layoutB.Hidden, StringComparer.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
     public static Settings Load() => Load(FilePath);
 
     /// <summary>

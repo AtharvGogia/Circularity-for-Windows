@@ -27,6 +27,7 @@ public partial class App
             _settings.SetShareUsageCount(share);
             _settings.UsageChoiceMade = true;
             _settings.Save();
+            _settingsWindow?.Reload(_settings);
             // The first attempt waited for this window to close, so it starts afresh.
             _usageTimersOn = null;
             StartUsagePing();
@@ -45,6 +46,7 @@ public partial class App
             if (window.Accepted)
                 _settings.SetShareUsageCount(true);
             _settings.Save();
+            _settingsWindow?.Reload(_settings);
             StartUsagePing();
             ScheduleMemoryRelease();
         };
@@ -152,19 +154,13 @@ public partial class App
         }
 
         _settingsWindow = Dialog(new SettingsWindow(_settings, _queue!.CanHandle, _ffmpeg, RecentlyIgnoredApps));
-        _settingsWindow.SettingsChanged += settings =>
+        _settingsWindow.SettingsChanged += (previous, edited) =>
         {
-            // Kept by the app, not shown in Settings, so the window's copy may be out of date.
-            settings.LastNotifiedUpdate = _settings.LastNotifiedUpdate;
-            settings.UseCounts = _settings.UseCounts;
-            settings.UsageChoiceMade = _settings.UsageChoiceMade;
-            if (settings.ShareUsageCount && _settings.ShareUsageCount)
-            {
-                settings.UsageId = _settings.UsageId;
-                settings.LastUsagePing = _settings.LastUsagePing;
-            }
-            ApplySettings(settings);
-            settings.Save();
+            // Apply only fields that changed in Settings so updates made outside the window
+            // (Welcome, UsageWindow, UseCounts, update notifications, etc.) are never overwritten.
+            var merged = Settings.Merge(_settings, previous, edited);
+            ApplySettings(merged);
+            merged.Save();
             StartAutoUpdateCheck();
             StartUsagePing();
         };

@@ -37,11 +37,78 @@ internal sealed class OfficeConverter : IConverter
     private const int MsoAutomationSecurityForceDisable = 3;
     private const string NoPassword = "Circularity-not-a-password";
 
-    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan DefaultKillWait = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DefaultAbandonedWait = TimeSpan.FromSeconds(2);
 
-    private readonly bool _hasWord = Installed("Word.Application");
-    private readonly bool _hasExcel = Installed("Excel.Application");
-    private readonly bool _hasPowerPoint = Installed("PowerPoint.Application");
+    // One gate per Office app: two conversions on the same app (e.g. two Word jobs) collide in
+    // Office automation, while different apps (e.g. Word and Excel) can still run in parallel.
+    // A gate stays held until the STA/COM worker actually finishes, even after cancel or timeout.
+    private static readonly AppGate WordGate = new();
+    private static readonly AppGate ExcelGate = new();
+    private static readonly AppGate PowerPointGate = new();
+
+    internal enum OfficeApp { Word, Excel, PowerPoint }
+
+    internal readonly record struct RunningWork(Task Worker, Func<bool>? KillIfOurs = null);
+
+    private readonly bool _hasWord;
+    private readonly bool _hasExcel;
+    private readonly bool _hasPowerPoint;
+    private readonly Func<OfficeApp, string, string, string, RunningWork> _startOnApp;
+    private readonly Func<OfficeApp, AppGate> _gateFor;
+    private readonly TimeSpan _timeout;
+    private readonly TimeSpan _killWait;
+    private readonly TimeSpan _abandonedWait;
+
+    public OfficeConverter()
+        : this(
+            hasWord: Installed("Word.Application"),
+            hasExcel: Installed("Excel.Application"),
+            hasPowerPoint: Installed("PowerPoint.Application"))
+    {
+    }
+
+    internal OfficeConverter(
+        bool hasWord = true,
+        bool hasExcel = true,
+        bool hasPowerPoint = true,
+        Func<OfficeApp, string, string, string, RunningWork>? startOnApp = null,
+        Func<OfficeApp, AppGate>? gateFor = null,
+        TimeSpan? timeout = null,
+        TimeSpan? killWait = null,
+        TimeSpan? abandonedWait = null)
+    {
+        _hasWord = hasWord;
+        _hasExcel = hasExcel;
+        _hasPowerPoint = hasPowerPoint;
+        _timeout = timeout ?? DefaultTimeout;
+        _killWait = killWait ?? DefaultKillWait;
+        _abandonedWait = abandonedWait ?? DefaultAbandonedWait;
+        _startOnApp = startOnApp ?? StartComWork;
+        _gateFor = gateFor ?? GateFor;
+    }
+
+    internal static OfficeApp AppForExtension(string ext) => ext switch
+    {
+        "xlsx" or "xls" or "ods" or "csv" => OfficeApp.Excel,
+        "pptx" or "ppt" or "odp" => OfficeApp.PowerPoint,
+        _ => OfficeApp.Word,
+    };
+
+    internal static AppGate GateFor(OfficeApp app) => app switch
+    {
+        OfficeApp.Excel => ExcelGate,
+        OfficeApp.PowerPoint => PowerPointGate,
+        _ => WordGate,
+    };
+
+    private static string AppDisplayName(OfficeApp app) => app switch
+    {
+        OfficeApp.Excel => "Excel",
+        OfficeApp.PowerPoint => "PowerPoint",
+        _ => "Word",
+    };
 
     public bool CanHandle(string inputPath, Operation operation)
     {
@@ -64,18 +131,70 @@ internal sealed class OfficeConverter : IConverter
         cancellationToken.ThrowIfCancellationRequested();
         string target = ((ConvertTo)operation).Target;
         string ext = Formats.NormalizedExtension(inputPath);
+        var app = AppForExtension(ext);
+        string appName = AppDisplayName(app);
+        var gate = _gateFor(app);
+
+        await gate.AcquireAsync(appName, cancellationToken, _abandonedWait);
+        bool handedOff = false;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var running = _startOnApp(app, inputPath, outputPath, target);
+            var work = running.Worker;
+
+            using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var finished = await Task.WhenAny(work, Task.Delay(_timeout, delayCts.Token));
+            if (finished != work)
+            {
+                // Stuck or cancelled. End the process if we started it, and keep the gate held
+                // until the STA/COM worker actually exits so a second job can't enter the same
+                // Office instance concurrently.
+                bool killed = running.KillIfOurs?.Invoke() ?? false;
+                if (killed)
+                    await Task.WhenAny(work, Task.Delay(_killWait));
+
+                if (!work.IsCompleted)
+                {
+                    handedOff = true;
+                    gate.ReleaseWhenCompleted(work);
+                }
+                else
+                {
+                    _ = work.Exception;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new TimeoutException($"{appName} didn't finish within {_timeout.TotalMinutes:0} minutes, so it was stopped.");
+            }
+
+            delayCts.Cancel();
+            await work;
+        }
+        finally
+        {
+            if (!handedOff)
+                gate.Release();
+        }
+
+        progress.Report(1);
+        return outputPath;
+    }
+
+    private static RunningWork StartComWork(OfficeApp app, string inputPath, string outputPath, string target)
+    {
         var session = new Session();
 
         var work = Sta.Run(() =>
         {
             // Office won't always overwrite, and the placeholder is empty anyway.
             File.Delete(outputPath);
-            switch (ext)
+            switch (app)
             {
-                case "xlsx" or "xls" or "ods" or "csv":
+                case OfficeApp.Excel:
                     WithExcel(session, inputPath, outputPath);
                     break;
-                case "pptx" or "ppt" or "odp":
+                case OfficeApp.PowerPoint:
                     WithPowerPoint(session, inputPath, outputPath);
                     break;
                 default:
@@ -85,20 +204,114 @@ internal sealed class OfficeConverter : IConverter
             return 0;
         }, "OfficeConverter");
 
-        var finished = await Task.WhenAny(work, Task.Delay(Timeout, cancellationToken));
-        if (finished != work)
-        {
-            // Stuck or cancelled. Ending the process makes the waiting call on the Office thread fail,
-            // which ends that thread too; its error is no longer interesting.
-            session.KillIfOurs();
-            _ = work.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
-            cancellationToken.ThrowIfCancellationRequested();
-            throw new TimeoutException($"{session.AppName} didn't finish within {Timeout.TotalMinutes:0} minutes, so it was stopped.");
-        }
-        await work;
+        return new RunningWork(work, session.KillIfOurs);
+    }
 
-        progress.Report(1);
-        return outputPath;
+    /// <summary>
+    /// Serializes conversions for one Office app. When a conversion is cancelled or times out while
+    /// its COM worker is still running (e.g. attached to the user's open Office instance), the gate
+    /// stays held until that worker task actually finishes, and waiters fail promptly instead of
+    /// hanging forever or entering the busy Office instance concurrently.
+    /// </summary>
+    internal sealed class AppGate
+    {
+        private readonly object _sync = new();
+        private readonly SemaphoreSlim _semaphore = new(1, 1);
+        private bool _isAbandoned;
+        private CancellationTokenSource _abandonedSignal = new();
+
+        public int CurrentCount => _semaphore.CurrentCount;
+
+        public async Task AcquireAsync(string appName, CancellationToken cancellationToken, TimeSpan abandonedWait)
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                bool abandoned;
+                CancellationToken abandonedToken;
+                lock (_sync)
+                {
+                    abandoned = _isAbandoned;
+                    abandonedToken = _abandonedSignal.Token;
+                }
+
+                if (abandoned)
+                {
+                    if (abandonedWait <= TimeSpan.Zero)
+                    {
+                        if (_semaphore.Wait(0))
+                            return;
+                        throw new InvalidOperationException($"{appName} is still busy with a previous conversion.");
+                    }
+
+                    using var graceCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    graceCts.CancelAfter(abandonedWait);
+                    try
+                    {
+                        await _semaphore.WaitAsync(graceCts.Token);
+                        return;
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        // If the stuck worker finished during our wait and another live job took over,
+                        // return to normal waiting rather than reporting a stuck conversion.
+                        lock (_sync)
+                        {
+                            if (!_isAbandoned)
+                                continue;
+                        }
+                        throw new InvalidOperationException($"{appName} is still busy with a previous conversion.");
+                    }
+                }
+
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, abandonedToken);
+                try
+                {
+                    await _semaphore.WaitAsync(linked.Token);
+                    return;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && abandonedToken.IsCancellationRequested)
+                {
+                    // The active holder was abandoned while we waited; re-check under the short grace period.
+                }
+            }
+        }
+
+        public void Release()
+        {
+            lock (_sync)
+            {
+                if (_isAbandoned)
+                {
+                    _isAbandoned = false;
+                    // Don't dispose the old CTS: a concurrent waiter may still be linking to its token.
+                    _abandonedSignal = new CancellationTokenSource();
+                }
+                _semaphore.Release();
+            }
+        }
+
+        public void ReleaseWhenCompleted(Task workerTask)
+        {
+            CancellationTokenSource toSignal;
+            lock (_sync)
+            {
+                _isAbandoned = true;
+                toSignal = _abandonedSignal;
+            }
+            toSignal.Cancel();
+
+            _ = workerTask.ContinueWith(
+                t =>
+                {
+                    _ = t.Exception;
+                    Release();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
     }
 
     private static void WithWord(Session session, string inputPath, string outputPath, string target)
@@ -235,18 +448,20 @@ internal sealed class OfficeConverter : IConverter
             return app;
         }
 
-        public void KillIfOurs()
+        public bool KillIfOurs()
         {
             if (!OursToEnd || _processId == 0)
-                return;
+                return false;
             try
             {
                 using var process = Process.GetProcessById(_processId);
                 process.Kill();
+                return true;
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
                 // Already gone.
+                return false;
             }
         }
     }

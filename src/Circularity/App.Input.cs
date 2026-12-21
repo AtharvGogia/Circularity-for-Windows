@@ -105,10 +105,9 @@ public partial class App
             return false;
         }
 
-        if (Native.SHQueryUserNotificationState(out int state) == 0 &&
-            state is Native.QUNS_BUSY or Native.QUNS_RUNNING_D3D_FULL_SCREEN or Native.QUNS_PRESENTATION_MODE)
+        if (IsBlockedByFullScreen(out string fullScreenReason))
         {
-            Log.Write($"{trigger} ignored: a full-screen app is running (state {state}).");
+            Log.Write($"{trigger} ignored: {fullScreenReason}.");
             return false;
         }
 
@@ -185,6 +184,172 @@ public partial class App
 
     /// <summary>The window Windows' drag and drop (OLE) holds the mouse with while it carries a drag.</summary>
     internal const string OleDragWindowClass = "CLIPBRDWNDCLASS";
+
+    /// <summary>Windows smaller than this (or overlapping the cursor's monitor by less) are treated as tiny helpers/overlays.</summary>
+    internal const int MinSignificantWindowSize = 100;
+
+    /// <summary>Maximum visible top-level candidate windows inspected in Z order per gesture trigger.</summary>
+    private const int MaxVisibleWindowsToScan = 50;
+
+    /// <summary>Safety cap on raw GetWindow hops (Windows often has dozens of hidden windows above normal apps).</summary>
+    private const int MaxRawWindowsToScan = 1000;
+
+    /// <summary>A top-level window snapshot evaluated in Z order for per-monitor full-screen detection.</summary>
+    internal readonly record struct WindowCandidate(
+        Native.RECT Bounds,
+        string? ClassName,
+        int Style = 0,
+        int ExStyle = 0,
+        bool IsVisible = true,
+        bool IsMinimized = false,
+        bool IsCloaked = false);
+
+    /// <summary>
+    /// Whether the gesture should be blocked because presentation mode is active or a full-screen
+    /// window is covering the monitor under the cursor. Runs on the hook thread only on right-click
+    /// or Shift during a drag, walking top-level windows in Z order until the first significant
+    /// window on the cursor's monitor is found.
+    /// </summary>
+    private static bool IsBlockedByFullScreen(out string reason)
+    {
+        // Presentation mode is an explicit system-wide "do not interrupt while presenting" state,
+        // so keep it as a global block across all monitors. QUNS_BUSY and QUNS_RUNNING_D3D_FULL_SCREEN
+        // are system-wide too and can fire for an app on another monitor, so those are checked per monitor below.
+        if (Native.SHQueryUserNotificationState(out int state) == 0 && IsBlockedByNotificationState(state))
+        {
+            reason = "presentation mode is active";
+            return true;
+        }
+
+        if (!Native.GetCursorPos(out var cursor))
+        {
+            reason = "";
+            return false;
+        }
+
+        IntPtr cursorMonitor = Native.MonitorFromPoint(cursor, Native.MONITOR_DEFAULTTONEAREST);
+        var monitorInfo = new Native.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFO>() };
+        if (cursorMonitor == IntPtr.Zero || !Native.GetMonitorInfo(cursorMonitor, ref monitorInfo))
+        {
+            reason = "";
+            return false;
+        }
+
+        if (IsMonitorCoveredByFullScreen(monitorInfo.rcMonitor, TopLevelWindowsInZOrder()))
+        {
+            reason = "a full-screen app is on this monitor";
+            return true;
+        }
+
+        reason = "";
+        return false;
+    }
+
+    private static IEnumerable<WindowCandidate> TopLevelWindowsInZOrder()
+    {
+        IntPtr desktop = Native.GetDesktopWindow();
+        IntPtr shell = Native.GetShellWindow();
+        int visibleSeen = 0;
+        int rawSeen = 0;
+
+        for (IntPtr hwnd = Native.GetTopWindow(IntPtr.Zero);
+             hwnd != IntPtr.Zero && visibleSeen < MaxVisibleWindowsToScan && rawSeen < MaxRawWindowsToScan;
+             hwnd = Native.GetWindow(hwnd, Native.GW_HWNDNEXT), rawSeen++)
+        {
+            if (hwnd == desktop || hwnd == shell)
+                continue;
+            if (!Native.IsWindowVisible(hwnd) || Native.IsIconic(hwnd))
+                continue;
+
+            // Cheap ex-style filter skips overlays/tool windows before calling DWM or GetClassName.
+            int exStyle = Native.GetWindowLong(hwnd, Native.GWL_EXSTYLE);
+            if ((exStyle & (Native.WS_EX_TOOLWINDOW | Native.WS_EX_LAYERED | Native.WS_EX_TRANSPARENT)) != 0)
+                continue;
+
+            if (Native.IsWindowCloaked(hwnd))
+                continue;
+
+            visibleSeen++;
+            if (!Native.TryGetWindowBounds(hwnd, out var bounds))
+                continue;
+
+            int style = Native.GetWindowLong(hwnd, Native.GWL_STYLE);
+            string className = Native.ClassNameOf(hwnd);
+            yield return new WindowCandidate(bounds, className, style, exStyle);
+        }
+    }
+
+    /// <summary>Only Windows presentation mode blocks the gesture on every monitor.</summary>
+    internal static bool IsBlockedByNotificationState(int notificationState) =>
+        notificationState == Native.QUNS_PRESENTATION_MODE;
+
+    /// <summary>
+    /// Walks top-level windows from front to back and decides whether the monitor under the cursor
+    /// is covered by a full-screen window. Stops at the first significant window intersecting
+    /// <paramref name="monitorRect"/>: if its visible bounds contain <paramref name="monitorRect"/>
+    /// (including windows spanning multiple monitors) and it isn't a normal maximized framed window,
+    /// the gesture is blocked; otherwise a normal window is in front on this monitor.
+    /// </summary>
+    internal static bool IsMonitorCoveredByFullScreen(
+        Native.RECT monitorRect,
+        IEnumerable<WindowCandidate> topToBottomWindows)
+    {
+        if (monitorRect.Right <= monitorRect.Left || monitorRect.Bottom <= monitorRect.Top)
+            return false;
+
+        foreach (var window in topToBottomWindows)
+        {
+            if (ShouldSkipWindow(window))
+                continue;
+
+            if (!SignificantlyIntersects(window.Bounds, monitorRect))
+                continue;
+
+            return CoversMonitor(window.Bounds, monitorRect) && !IsMaximizedWithCaption(window.Style);
+        }
+
+        return false;
+    }
+
+    internal static bool ShouldSkipWindow(WindowCandidate window)
+    {
+        if (!window.IsVisible || window.IsMinimized || window.IsCloaked)
+            return true;
+
+        if ((window.ExStyle & (Native.WS_EX_TOOLWINDOW | Native.WS_EX_LAYERED | Native.WS_EX_TRANSPARENT)) != 0)
+            return true;
+
+        if (IsIgnoredWindowClass(window.ClassName))
+            return true;
+
+        int width = window.Bounds.Right - window.Bounds.Left;
+        int height = window.Bounds.Bottom - window.Bounds.Top;
+        return width < MinSignificantWindowSize || height < MinSignificantWindowSize;
+    }
+
+    private static bool SignificantlyIntersects(Native.RECT windowRect, Native.RECT monitorRect)
+    {
+        int overlapW = Math.Min(windowRect.Right, monitorRect.Right) - Math.Max(windowRect.Left, monitorRect.Left);
+        int overlapH = Math.Min(windowRect.Bottom, monitorRect.Bottom) - Math.Max(windowRect.Top, monitorRect.Top);
+        return overlapW >= MinSignificantWindowSize && overlapH >= MinSignificantWindowSize;
+    }
+
+    private static bool CoversMonitor(Native.RECT windowRect, Native.RECT monitorRect) =>
+        windowRect.Left <= monitorRect.Left &&
+        windowRect.Top <= monitorRect.Top &&
+        windowRect.Right >= monitorRect.Right &&
+        windowRect.Bottom >= monitorRect.Bottom;
+
+    private static bool IsMaximizedWithCaption(int style) =>
+        (style & Native.WS_MAXIMIZE) != 0 && (style & Native.WS_CAPTION) == Native.WS_CAPTION;
+
+    private static bool IsIgnoredWindowClass(string? windowClass) =>
+        string.Equals(windowClass, "Progman", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(windowClass, "WorkerW", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(windowClass, "Shell_TrayWnd", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(windowClass, "Shell_SecondaryTrayWnd", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(windowClass, "SysDragImage", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(windowClass, OleDragWindowClass, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The foreground process can exit or be inaccessible at any point during the lookup.</summary>
     private static string? ForegroundProcessName()

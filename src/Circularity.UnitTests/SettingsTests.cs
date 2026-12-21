@@ -307,3 +307,159 @@ public class SettingsFileTests : IDisposable
         Assert.Single(Directory.GetFiles(_dir, "settings (unreadable *).json"));
     }
 }
+
+public class SettingsMergeTests
+{
+    [Fact]
+    public void Merge_KeepsUsageTurnedOnByWelcome_WhenSettingsEditsAnotherField()
+    {
+        // Settings opens while usage is still off.
+        var baseline = new Settings { WheelSize = 260, ShareUsageCount = false };
+
+        // Welcome closes and turns usage on.
+        var current = baseline.Clone();
+        current.SetShareUsageCount(true);
+        current.UsageChoiceMade = true;
+        current.LastUsagePing = "2026-12-22";
+        string expectedId = current.UsageId!;
+
+        // Later, Settings changes only WheelSize and saves from its older copy.
+        var edited = baseline.Clone();
+        edited.WheelSize = 320;
+
+        var merged = Settings.Merge(current, baseline, edited);
+
+        Assert.Equal(320, merged.WheelSize);
+        Assert.True(merged.ShareUsageCount);
+        Assert.True(merged.UsageChoiceMade);
+        Assert.Equal(expectedId, merged.UsageId);
+        Assert.Equal("2026-12-22", merged.LastUsagePing);
+    }
+
+    [Fact]
+    public void Merge_KeepsUsageTurnedOffElsewhere_WhenSettingsEditsAnotherField()
+    {
+        var baseline = new Settings { WheelSize = 260 };
+        baseline.SetShareUsageCount(true);
+
+        var current = baseline.Clone();
+        current.SetShareUsageCount(false);
+
+        var edited = baseline.Clone();
+        edited.Theme = AppTheme.Dark;
+
+        var merged = Settings.Merge(current, baseline, edited);
+
+        Assert.Equal(AppTheme.Dark, merged.Theme);
+        Assert.False(merged.ShareUsageCount);
+        Assert.Null(merged.UsageId);
+        Assert.Null(merged.LastUsagePing);
+    }
+
+    [Fact]
+    public void Merge_AppliesExplicitUsageToggleFromSettings()
+    {
+        var baseline = new Settings();
+        baseline.SetShareUsageCount(true);
+        var current = baseline.Clone();
+        current.LastUsagePing = "2026-12-22";
+
+        // Turning it off in Settings clears UsageId and LastUsagePing.
+        var turnedOff = baseline.Clone();
+        turnedOff.SetShareUsageCount(false);
+        var mergedOff = Settings.Merge(current, baseline, turnedOff);
+        Assert.False(mergedOff.ShareUsageCount);
+        Assert.Null(mergedOff.UsageId);
+        Assert.Null(mergedOff.LastUsagePing);
+
+        // Turning it on in Settings creates a fresh UsageId.
+        var baselineOff = new Settings();
+        var currentOff = baselineOff.Clone();
+        var turnedOn = baselineOff.Clone();
+        turnedOn.SetShareUsageCount(true);
+        var mergedOn = Settings.Merge(currentOff, baselineOff, turnedOn);
+        Assert.True(mergedOn.ShareUsageCount);
+        Assert.False(string.IsNullOrEmpty(mergedOn.UsageId));
+    }
+
+    [Fact]
+    public void Merge_PreservesOtherExternalChanges_AndClonesCollections()
+    {
+        var baseline = new Settings();
+        var current = baseline.Clone();
+        current.LastNotifiedUpdate = "v0.9.0";
+        current.WelcomeShown = true;
+        current.CountUse(FileKind.Image, "png");
+        current.Presets.Add(new Preset("p1", "Small", Compress: new Engine.CompressSpec(Quality: 70), Kind: "Image"));
+
+        var edited = baseline.Clone();
+        edited.WheelSize = 300;
+        edited.TextRecognitionLanguages = new() { "eng", "deu" };
+
+        var merged = Settings.Merge(current, baseline, edited);
+        edited.TextRecognitionLanguages.Clear();
+
+        Assert.Equal(300, merged.WheelSize);
+        Assert.Equal("v0.9.0", merged.LastNotifiedUpdate);
+        Assert.True(merged.WelcomeShown);
+        Assert.Equal(1, merged.UseCounts["Image"]["png"]);
+        Assert.Single(merged.Presets);
+        Assert.Equal(new[] { "eng", "deu" }, merged.TextRecognitionLanguages);
+    }
+
+    [Fact]
+    public void Merge_CoversEveryWritablePropertyOnSettings()
+    {
+        // Guard against adding a new property to Settings without updating Settings.Merge.
+        var baseline = new Settings();
+        var current = new Settings();
+        var edited = new Settings
+        {
+            Version = 99,
+            WheelSize = 340,
+            WheelStyle = WheelStyle.Halo,
+            AccentColor = "#22C55E",
+            AccentChosen = true,
+            Opacity = 0.65,
+            Theme = AppTheme.Dark,
+            RightClickTrigger = false,
+            ShiftTrigger = false,
+            GestureAppMode = GestureAppMode.AllExceptListed,
+            GestureApps = new() { new GestureApp("dopus", "Directory Opus", true) },
+            HotkeyEnabled = false,
+            NotifyOnFinish = false,
+            NotifyOnStart = false,
+            OutputFolder = @"C:\Out",
+            CopyToClipboardOnFinish = true,
+            UseLibreOffice = false,
+            LibreOfficePath = @"C:\LO\soffice.exe",
+            UseTextRecognition = false,
+            TesseractPath = @"C:\Tess\tesseract.exe",
+            TextRecognitionLanguages = new() { "eng" },
+            AutoCheckForUpdates = false,
+            AutoCheckIntervalHours = 72,
+            LastNotifiedUpdate = "v9.9.9",
+            UsageChoiceMade = true,
+            WelcomeShown = true,
+            Presets = new() { new Preset("p1", "Web", Compress: new Engine.CompressSpec(Quality: 75), Kind: "Image") },
+            AdaptToUse = false,
+            UseCounts = new() { ["Image"] = new() { ["png"] = 4 } },
+            WatchedFolders = new() { new WatchedFolder("w1", @"C:\Watch", "jpg") },
+            ButtonLayouts = new() { ["Image"] = new ButtonLayout { Order = new() { "png" }, Hidden = new() { "bmp" } } },
+        };
+        edited.SetShareUsageCount(true);
+
+        var merged = Settings.Merge(current, baseline, edited);
+
+        // UsageId and LastUsagePing are managed via SetShareUsageCount rather than copied independently.
+        var derived = new[] { nameof(Settings.UsageId), nameof(Settings.LastUsagePing) };
+        foreach (var prop in typeof(Settings).GetProperties().Where(p => p.CanWrite && !derived.Contains(p.Name)))
+        {
+            object? baselineVal = prop.GetValue(baseline);
+            object? editedVal = prop.GetValue(edited);
+            object? mergedVal = prop.GetValue(merged);
+            Assert.NotEqual(System.Text.Json.JsonSerializer.Serialize(baselineVal), System.Text.Json.JsonSerializer.Serialize(editedVal));
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(editedVal), System.Text.Json.JsonSerializer.Serialize(mergedVal));
+        }
+    }
+}

@@ -30,19 +30,29 @@ internal static class Native
     public const int SM_CXDRAG = 68;
     public const int SM_CYDRAG = 69;
 
+    public const int GWL_STYLE = -16;
     public const int GWL_EXSTYLE = -20;
+    public const int WS_CAPTION = 0x00C00000;
+    public const int WS_MAXIMIZE = 0x01000000;
     public const int WS_EX_TOOLWINDOW = 0x00000080;
     public const int WS_EX_NOACTIVATE = 0x08000000;
     public const int WS_EX_TRANSPARENT = 0x00000020;
+    public const int WS_EX_LAYERED = 0x00080000;
+
+    public const uint GW_HWNDNEXT = 2;
+    public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+    public const int DWMWA_CLOAKED = 14;
 
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOACTIVATE = 0x0010;
 
-    // SHQueryUserNotificationState results that mean "something full-screen is running".
+    // SHQueryUserNotificationState results. Only QUNS_PRESENTATION_MODE is used globally;
+    // full-screen windows are checked per monitor under the cursor.
     public const int QUNS_BUSY = 2;
     public const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
     public const int QUNS_PRESENTATION_MODE = 4;
+    public const int QUNS_ACCEPTS_NOTIFICATIONS = 5;
 
     // GUITHREADINFO.flags: the thread is moving or sizing a window, or has a menu open.
     public const int GUI_INMOVESIZE = 0x2;
@@ -198,8 +208,70 @@ internal static class Native
     public const uint MONITOR_DEFAULTTONEAREST = 2;
     public const int MDT_EFFECTIVE_DPI = 0;
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
     [DllImport("user32.dll")]
     public static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetTopWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetDesktopWindow();
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetShellWindow();
+
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(IntPtr hWnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(IntPtr hWnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
+    public static bool IsWindowCloaked(IntPtr hwnd) =>
+        DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+
+    /// <summary>Visible window bounds (excluding invisible DWM resize borders), falling back to GetWindowRect.</summary>
+    public static bool TryGetWindowBounds(IntPtr hwnd, out RECT bounds) =>
+        TryResolveWindowBounds(
+            () => (DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out RECT rect, Marshal.SizeOf<RECT>()) == 0, rect),
+            () => (GetWindowRect(hwnd, out RECT rect), rect),
+            out bounds);
+
+    internal static bool TryResolveWindowBounds(
+        Func<(bool Ok, RECT Rect)> getExtendedFrameBounds,
+        Func<(bool Ok, RECT Rect)> getWindowRect,
+        out RECT bounds)
+    {
+        var extended = getExtendedFrameBounds();
+        if (extended.Ok)
+        {
+            bounds = extended.Rect;
+            return true;
+        }
+        var fallback = getWindowRect();
+        bounds = fallback.Rect;
+        return fallback.Ok;
+    }
 
     [DllImport("shcore.dll")]
     public static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
