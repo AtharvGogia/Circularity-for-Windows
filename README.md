@@ -16,7 +16,7 @@ It's free, your files stay on your PC, and the original is never changed.
 [![GitHub Release](https://img.shields.io/github/v/release/AtharvGogia/Circularity-for-Windows?include_prereleases&label=Latest%20Release)](https://github.com/AtharvGogia/Circularity-for-Windows/releases)
 [![GitHub Downloads](https://img.shields.io/github/downloads/AtharvGogia/Circularity-for-Windows/total?label=Total%20Downloads)](https://github.com/AtharvGogia/Circularity-for-Windows/releases)
 [![winget](https://img.shields.io/winget/v/AtharvGogia.Circularity?label=winget)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/AtharvGogia/Circularity)
-[![Daily Users](https://img.shields.io/endpoint?url=https%3A%2F%2Fcircularity-usage.gogiaatharv.workers.dev%2Fbadge&label=Daily%20Users)](#privacy)
+[![Counted daily users](https://img.shields.io/endpoint?url=https%3A%2F%2Fcircularity-usage.gogiaatharv.workers.dev%2Fbadge&label=Counted%20daily%20users)](#privacy)
 
 ## Get Circularity
 
