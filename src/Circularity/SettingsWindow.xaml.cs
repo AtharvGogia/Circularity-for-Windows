@@ -12,8 +12,8 @@ namespace Circularity;
 /// <summary>Wheel size, opacity, accent colour and which gestures are on. Changes apply live.</summary>
 internal partial class SettingsWindow : Window
 {
-    /// <summary>Raised on every change with a copy of the new settings.</summary>
-    public event Action<Settings>? SettingsChanged;
+    /// <summary>Raised on every change with the snapshot before the edit and the edited copy.</summary>
+    public event Action<Settings, Settings>? SettingsChanged;
 
     // Dragging a slider changes the settings many times a second. The preview follows every step, but
     // the app (which redraws the wheel and tray icon and saves to disk) only hears once it pauses.
@@ -42,6 +42,7 @@ internal partial class SettingsWindow : Window
     private readonly Func<string, Engine.Operation, bool> _canHandle;
     private readonly Engine.FfmpegConverter? _ffmpeg;
     private Settings _settings;
+    private Settings _baseline;
     private bool _loading;
     // The folder last chosen to save into, kept while "Next to the original" is picked so switching back is one click.
     private string? _chosenFolder;
@@ -58,6 +59,7 @@ internal partial class SettingsWindow : Window
         _recentlyIgnoredApps = recentlyIgnoredApps ?? (() => Array.Empty<string>());
         InitializeComponent();
         _settings = current.Clone();
+        _baseline = current.Clone();
         _canHandle = canHandle ?? ((_, _) => true);
         _ffmpeg = ffmpeg;
 
@@ -412,7 +414,10 @@ internal partial class SettingsWindow : Window
     private void Publish()
     {
         _publishTimer?.Stop();
-        SettingsChanged?.Invoke(_settings.Clone());
+        var previous = _baseline;
+        var edited = _settings.Clone();
+        _baseline = edited.Clone();
+        SettingsChanged?.Invoke(previous, edited);
     }
 
     protected override void OnClosed(EventArgs e)
@@ -442,10 +447,14 @@ internal partial class SettingsWindow : Window
         RefreshButtons();
     }
 
-    /// <summary>Puts in settings that changed elsewhere (a button saved from the Resize window, say).</summary>
+    /// <summary>Puts in settings that changed elsewhere (a button saved from the Resize window, or the usage choice in Welcome).</summary>
     public void Reload(Settings settings)
     {
-        _settings = settings.Clone();
+        // Keep any debounced edit (e.g. a slider still settling) instead of snapping it back.
+        _settings = _publishTimer?.IsEnabled == true
+            ? Settings.Merge(settings, _baseline, _settings)
+            : settings.Clone();
+        _baseline = settings.Clone();
         LoadControls();
     }
 
@@ -760,8 +769,17 @@ internal partial class SettingsWindow : Window
 
     private void Reset_Click(object sender, RoutedEventArgs e)
     {
-        // Not preferences, so resetting shouldn't bring the welcome back or delete the user's buttons or watched folders.
-        _settings = new Settings { WelcomeShown = _settings.WelcomeShown, Presets = _settings.Presets, WatchedFolders = _settings.WatchedFolders };
+        // Not preferences, so resetting shouldn't bring the welcome back, delete the user's buttons or
+        // watched folders, or wipe app-managed state.
+        _settings = new Settings
+        {
+            WelcomeShown = _settings.WelcomeShown,
+            Presets = _settings.Presets,
+            WatchedFolders = _settings.WatchedFolders,
+            LastNotifiedUpdate = _settings.LastNotifiedUpdate,
+            UseCounts = _settings.UseCounts,
+            UsageChoiceMade = _settings.UsageChoiceMade,
+        };
         Engine.LibreOffice.InvalidateCache();
         Engine.Tesseract.InvalidateCache();
         _diagnostics = null;
