@@ -1,259 +1,524 @@
-// The dashboard: fetches /stats/api/summary and draws it. No libraries.
+// Circularity downloads dashboard: fetches /stats/api/summary and renders GitHub counts alongside
+// tracked gateway and hourly winget activity. No external libraries, inline scripts or inline styles.
+
 const $ = (id) => document.getElementById(id);
-const fmt = new Intl.NumberFormat("en");
+const number = new Intl.NumberFormat("en");
+const dateLabel = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const regionNames = (() => {
-	try {
-		return new Intl.DisplayNames(["en"], { type: "region" });
-	} catch {
-		return null;
-	}
+  try {
+    return new Intl.DisplayNames(["en"], { type: "region" });
+  } catch {
+    return null;
+  }
 })();
-const CHANNELS = { web: "Website", winget: "winget", update: "In-app updater", scoop: "Scoop", direct: "Direct link" };
-const TRAFFIC = {
-	download: "Counted downloads",
-	head: "HEAD requests",
-	bot: "Bots and previews",
-	automated: "Automated checks",
+
+const VALID_DAYS = [7, 30, 90];
+const CHANNEL_LABELS = {
+  web: "Website",
+  winget: "winget",
+  update: "Updater",
+  scoop: "Scoop",
+  direct: "Direct link",
 };
-const KINDS = { setup: "Installer", portable: "Portable zip" };
+const EXCLUDED_LABELS = {
+  head: "HEAD requests",
+  bot: "Bots and previews",
+  automated: "Automated checks",
+};
+const THEME_KEY = "circularity-stats-theme";
 
 const params = new URLSearchParams(location.search);
-let days = Number(params.get("days")) || 30;
+const initialDays = Number(params.get("days"));
+let range = VALID_DAYS.includes(initialDays) ? initialDays : 7;
 const sample = params.get("sample") === "1";
 
-function country(code) {
-	if (code === "XX" || !code) return "Unknown";
-	if (code === "T1") return "Tor";
-	try {
-		return regionNames?.of(code) ?? code;
-	} catch {
-		return code;
-	}
+let lastSummary = null;
+let chartState = { bins: [], observedZero: false };
+
+function element(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children);
+  return node;
 }
 
-function el(tag, attrs = {}, ...children) {
-	const node = document.createElement(tag);
-	for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-	for (const c of children) node.append(c);
-	return node;
+function svgElement(tag, attrs) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+  return node;
 }
 
-function bars(id, rows, name = (k) => k, { limit = 10, muted = () => false } = {}) {
-	const list = $(id);
-	list.replaceChildren();
-	const total = rows.reduce((a, r) => a + r.n, 0);
-	if (!total) {
-		list.append(el("li", { class: "empty" }, "Nothing yet"));
-		return;
-	}
-	let shown = rows;
-	if (rows.length > limit) {
-		const rest = rows.slice(limit - 1).reduce((a, r) => a + r.n, 0);
-		shown = [...rows.slice(0, limit - 1), { key: "__other", n: rest }];
-	}
-	const max = Math.max(...shown.map((r) => r.n));
-	for (const r of shown) {
-		const label = r.key === "__other" ? "Other" : name(r.key);
-		const fill = el("div", { class: "fill" + (muted(r.key) ? " muted" : "") });
-		fill.style.width = `${(r.n / max) * 100}%`;
-		const share = Math.round((r.n / total) * 100);
-		const value = el("span", { class: "value" }, fmt.format(r.n), el("span", { class: "share" }, `${share}%`));
-		list.append(el("li", {}, el("span", { class: "label", title: label }, label), el("div", { class: "track" }, fill), value));
-	}
+function icon(path) {
+  const svg = svgElement("svg", {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": 1.7,
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+  });
+  svg.append(svgElement("path", { d: path }));
+  return svg;
 }
 
-function delta({ current, previous }, target) {
-	const node = $(target);
-	node.className = "note";
-	if (!previous && !current) node.textContent = "No downloads in either period";
-	else if (!previous) node.textContent = "None the period before";
-	else {
-		const change = Math.round(((current - previous) / previous) * 100);
-		const arrow = change > 0 ? "▲" : change < 0 ? "▼" : "■";
-		node.textContent = `${arrow} ${change > 0 ? "+" : ""}${change}% on the period before (${fmt.format(previous)})`;
-		if (change > 0) node.classList.add("delta-up");
-	}
+function countryName(code) {
+  if (code === "XX" || !code) return "Unknown";
+  if (code === "T1") return "Tor";
+  try {
+    return regionNames?.of(code) ?? code;
+  } catch {
+    return code;
+  }
 }
 
-function niceMax(v) {
-	if (v <= 4) return 4;
-	const p = 10 ** Math.floor(Math.log10(v));
-	for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
-	return v;
+function formatIsoDay(iso) {
+  const ms = Date.parse(iso.length === 10 ? `${iso}T00:00:00Z` : iso);
+  if (!Number.isFinite(ms)) return iso;
+  return dateLabel.format(ms);
 }
 
-function timeline(series) {
-	const host = $("timeline");
-	host.replaceChildren();
-	const W = host.clientWidth || 800;
-	const H = host.clientHeight || 240;
-	const pad = { l: 36, r: 4, t: 8, b: 22 };
-	const iw = W - pad.l - pad.r;
-	const ih = H - pad.t - pad.b;
-	const max = niceMax(Math.max(1, ...series.map((d) => Math.max(d.all, d.downloads))));
-	const step = iw / series.length;
-	const bw = Math.max(1, Math.min(18, step - 2));
-	const y = (v) => pad.t + ih - (v / max) * ih;
-	const x = (i) => pad.l + i * step + step / 2;
-
-	const NS = "http://www.w3.org/2000/svg";
-	const svg = document.createElementNS(NS, "svg");
-	svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-	svg.setAttribute("role", "img");
-	svg.setAttribute("aria-label", "Download requests per day; the table below has the same numbers");
-	const add = (tag, attrs) => {
-		const n = document.createElementNS(NS, tag);
-		for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
-		svg.append(n);
-		return n;
-	};
-
-	for (let i = 0; i <= 4; i++) {
-		const v = (max / 4) * i;
-		add("line", { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), class: i ? "gridline" : "baseline" });
-		add("text", { x: pad.l - 6, y: y(v) + 4, "text-anchor": "end", class: "tick" }).textContent = fmt.format(v);
-	}
-	const wash = add("rect", { class: "hover-wash", y: pad.t, height: ih, width: step, visibility: "hidden" });
-
-	series.forEach((d, i) => {
-		if (!d.downloads) return;
-		const top = y(d.downloads);
-		const h = pad.t + ih - top;
-		const r = Math.min(4, bw / 2, h);
-		const x0 = x(i) - bw / 2;
-		// Rounded top, square at the baseline.
-		add("path", {
-			class: "bar",
-			d: `M${x0},${pad.t + ih}V${top + r}Q${x0},${top} ${x0 + r},${top}H${x0 + bw - r}Q${x0 + bw},${top} ${x0 + bw},${top + r}V${pad.t + ih}Z`,
-		});
-	});
-	add("path", { class: "line", d: series.map((d, i) => `${i ? "L" : "M"}${x(i)},${y(d.all)}`).join("") });
-
-	const labelEvery = Math.ceil(series.length / Math.max(2, Math.floor(iw / 70)));
-	series.forEach((d, i) => {
-		if (i % labelEvery !== 0 && i !== series.length - 1) return;
-		if (i !== series.length - 1 && series.length - 1 - i < labelEvery) return;
-		const date = new Date(`${d.day}T00:00:00Z`);
-		add("text", { x: x(i), y: H - 4, "text-anchor": "middle", class: "tick" }).textContent = date.toLocaleDateString("en", {
-			month: "short",
-			day: "numeric",
-			timeZone: "UTC",
-		});
-	});
-
-	const tip = el("div", { class: "tooltip", hidden: "" });
-	host.append(svg, tip);
-	const hit = add("rect", { class: "hit", x: pad.l, y: 0, width: iw, height: H });
-	const show = (clientX) => {
-		const box = svg.getBoundingClientRect();
-		const px = ((clientX - box.left) / box.width) * W;
-		const i = Math.max(0, Math.min(series.length - 1, Math.floor((px - pad.l) / step)));
-		const d = series[i];
-		wash.setAttribute("x", pad.l + i * step);
-		wash.setAttribute("visibility", "visible");
-		const date = new Date(`${d.day}T00:00:00Z`).toLocaleDateString("en", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
-		tip.replaceChildren(el("strong", {}, date), el("div", {}, `${fmt.format(d.downloads)} download requests`), el("span", {}, `${fmt.format(d.all)} requests in all`));
-		tip.hidden = false;
-		const left = (x(i) / W) * box.width;
-		tip.style.left = `${Math.max(80, Math.min(box.width - 80, left))}px`;
-		tip.style.top = `${(y(Math.max(d.all, d.downloads)) / H) * box.height - 8}px`;
-	};
-	hit.addEventListener("pointermove", (e) => show(e.clientX));
-	hit.addEventListener("pointerdown", (e) => show(e.clientX)); // a tap on touch screens
-	hit.addEventListener("pointerleave", () => {
-		tip.hidden = true;
-		wash.setAttribute("visibility", "hidden");
-	});
-
-	const body = $("timeline-table").tBodies[0];
-	body.replaceChildren(
-		...[...series].reverse().map((d) => el("tr", {}, el("td", {}, d.day), el("td", {}, fmt.format(d.downloads)), el("td", {}, fmt.format(d.all)))),
-	);
+function setTheme(dark, persist = false) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("theme-label").textContent = dark ? "Light mode" : "Dark mode";
+  const path = dark
+    ? "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"
+    : "M20.7 15.1A9 9 0 0 1 8.9 3.3 9 9 0 1 0 20.7 15.1Z";
+  document.querySelector(".theme-icon").replaceChildren(icon(path));
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_KEY, dark ? "dark" : "light");
+    } catch {
+      // Storage may be disabled in private windows.
+    }
+  }
 }
 
-function github(gh) {
-	const body = $("gh-table").tBodies[0];
-	if (!gh) {
-		$("gh-total").textContent = "Unavailable";
-		body.replaceChildren();
-		return;
-	}
-	$("gh-total").textContent = `${fmt.format(gh.total)} downloads in all`;
-	body.replaceChildren(
-		...gh.releases.map((r) =>
-			el(
-				"tr",
-				{},
-				el("td", {}, `v${r.version}`),
-				el("td", {}, r.publishedAt ? r.publishedAt.slice(0, 10) : "–"),
-				el("td", {}, r.assets.map((a) => `${a.key} (${fmt.format(a.n)})`).join(", ") || "No files"),
-				el("td", {}, fmt.format(r.downloads)),
-			),
-		),
-	);
+function initTheme() {
+  const urlTheme = params.get("theme");
+  if (urlTheme === "dark" || urlTheme === "light") {
+    setTheme(urlTheme === "dark");
+    return;
+  }
+  let saved = null;
+  try {
+    saved = localStorage.getItem(THEME_KEY);
+  } catch {
+    saved = null;
+  }
+  setTheme(saved === "dark");
 }
 
-let last = null;
+function classifyReleaseAssets(assets) {
+  let winget = { present: false, count: 0 };
+  let installer = { present: false, count: 0 };
+  let portable = { present: false, count: 0 };
+  let other = { present: false, count: 0 };
+
+  for (const a of assets ?? []) {
+    const key = a.key ?? "";
+    const n = Number(a.n) || 0;
+    if (key.startsWith("winget-")) {
+      winget.present = true;
+      winget.count += n;
+    } else if (/\.zip$/i.test(key) || /portable/i.test(key)) {
+      portable.present = true;
+      portable.count += n;
+    } else if (/\.exe$/i.test(key) || /setup/i.test(key)) {
+      installer.present = true;
+      installer.count += n;
+    } else {
+      other.present = true;
+      other.count += n;
+    }
+  }
+  return { winget, installer, portable, other };
+}
+
+function renderGitHub(gh) {
+  const lifetimeData = $("lifetime-data");
+  const lifetimeUnavailable = $("lifetime-unavailable");
+  const latestData = $("latest-data");
+  const latestEmpty = $("latest-empty");
+  const versionsList = $("versions");
+  const versionsEmpty = $("versions-empty");
+  const olderDetails = $("older-details");
+  const olderList = $("older-versions");
+  const releaseFiles = $("release-files");
+  const releaseFileRows = $("release-file-rows");
+
+  if (!gh) {
+    lifetimeData.hidden = true;
+    lifetimeUnavailable.hidden = false;
+    latestData.hidden = true;
+    latestEmpty.hidden = false;
+    latestEmpty.textContent = "GitHub counts unavailable";
+    versionsList.replaceChildren();
+    versionsEmpty.hidden = false;
+    versionsEmpty.textContent = "GitHub counts unavailable";
+    olderDetails.hidden = true;
+    olderList.replaceChildren();
+    releaseFiles.hidden = true;
+    releaseFileRows.replaceChildren();
+    return;
+  }
+
+  lifetimeData.hidden = false;
+  lifetimeUnavailable.hidden = true;
+  $("lifetime-count").textContent = number.format(gh.total);
+
+  const releases = gh.releases ?? [];
+  if (!releases.length) {
+    latestData.hidden = true;
+    latestEmpty.hidden = false;
+    latestEmpty.textContent = "No releases yet";
+    versionsList.replaceChildren();
+    versionsEmpty.hidden = false;
+    versionsEmpty.textContent = "No releases yet";
+    $("version-subtitle").textContent = "All time on GitHub";
+    olderDetails.hidden = true;
+    olderList.replaceChildren();
+    releaseFiles.hidden = true;
+    releaseFileRows.replaceChildren();
+    return;
+  }
+
+  // Latest release summary and source bars.
+  const latest = releases[0];
+  latestData.hidden = false;
+  latestEmpty.hidden = true;
+  $("latest-version").textContent = latest.version;
+  const dateEl = $("latest-date");
+  if (latest.publishedAt) {
+    dateEl.hidden = false;
+    dateEl.setAttribute("datetime", latest.publishedAt.slice(0, 10));
+    dateEl.textContent = `Released ${formatIsoDay(latest.publishedAt)}`;
+  } else {
+    dateEl.hidden = true;
+    dateEl.textContent = "";
+  }
+  $("latest-count").textContent = number.format(latest.downloads);
+
+  const parts = classifyReleaseAssets(latest.assets);
+  const rows = [];
+  if (parts.winget.present) rows.push({ key: "winget", label: "winget", count: parts.winget.count });
+  if (parts.installer.present) rows.push({ key: "installer", label: "Installer", count: parts.installer.count });
+  if (parts.portable.present) rows.push({ key: "portable", label: "Portable zip", count: parts.portable.count });
+  if (parts.other.present) rows.push({ key: "other-file", label: "Other", count: parts.other.count });
+
+  const mixKeys = $("mix-keys");
+  mixKeys.replaceChildren();
+  for (const { key, label, count } of rows) {
+    const pct = latest.downloads > 0 ? (count / latest.downloads) * 100 : 0;
+    const fill = element("span", key);
+    fill.style.setProperty("width", `${pct}%`);
+    const track = element("span", "mix-bar", fill);
+    track.setAttribute("aria-hidden", "true");
+    const valueChildren = [element("strong", "", number.format(count))];
+    if (latest.downloads > 0) {
+      valueChildren.push(element("span", "", `${Math.round(pct)}%`));
+    }
+    mixKeys.append(
+      element("li", "", element("span", "mix-label", label), track, element("span", "mix-value", ...valueChildren)),
+    );
+  }
+
+  // Downloads by version (top 6 + expandable earlier releases on one shared scale).
+  versionsEmpty.hidden = true;
+  versionsList.replaceChildren();
+  olderList.replaceChildren();
+  $("version-subtitle").textContent =
+    releases.length > 6 ? "Latest six releases, all time on GitHub" : "All time on GitHub";
+
+  const maxVersion = Math.max(0, ...releases.map((r) => r.downloads));
+  releases.forEach((r, index) => {
+    const fill = element("span", "version-fill");
+    const widthPct = maxVersion > 0 && r.downloads > 0 ? (r.downloads / maxVersion) * 87 : 0;
+    fill.style.setProperty("width", `${widthPct}%`);
+    fill.setAttribute("aria-hidden", "true");
+    const row = element(
+      "li",
+      "version-row",
+      element("span", "version-label", r.version),
+      element("span", "version-bar", fill, element("span", "version-count", number.format(r.downloads))),
+    );
+    (index < 6 ? versionsList : olderList).append(row);
+  });
+
+  if (releases.length > 6) {
+    const count = releases.length - 6;
+    olderDetails.hidden = false;
+    $("older-summary").textContent = `Show ${count} earlier release${count === 1 ? "" : "s"}`;
+  } else {
+    olderDetails.hidden = true;
+  }
+
+  // Release file counts disclosure table.
+  releaseFiles.hidden = false;
+  releaseFileRows.replaceChildren(
+    ...releases.map((r) => {
+      const f = classifyReleaseAssets(r.assets);
+      const headerCell = document.createElement("th");
+      headerCell.setAttribute("scope", "row");
+      headerCell.append(r.version);
+      if (r.publishedAt) {
+        const t = document.createElement("time");
+        t.setAttribute("datetime", r.publishedAt.slice(0, 10));
+        t.textContent = formatIsoDay(r.publishedAt);
+        headerCell.append(" ", t);
+      }
+      const cell = (part, absentLabel) => {
+        const td = document.createElement("td");
+        if (part.present) {
+          td.textContent = number.format(part.count);
+        } else {
+          td.setAttribute("aria-label", absentLabel);
+          td.textContent = "—";
+        }
+        return td;
+      };
+      return element(
+        "tr",
+        "",
+        headerCell,
+        cell(f.winget, "No separate count"),
+        cell(f.installer, "No installer"),
+        cell(f.portable, "No portable zip"),
+      );
+    }),
+  );
+}
+
+function aggregate(records, size) {
+  const groups = [];
+  for (let index = 0; index < records.length; index += size) {
+    const slice = records.slice(index, index + size);
+    const covered = slice.filter((row) => row.downloads !== null);
+    groups.push({
+      start: slice[0].day,
+      downloads: covered.length ? covered.reduce((sum, row) => sum + row.downloads, 0) : null,
+    });
+  }
+  return groups;
+}
+
+function roundMax(max) {
+  if (max <= 10) return Math.max(2, max);
+  const magnitude = 10 ** Math.floor(Math.log10(max));
+  return [1, 2, 2.5, 3, 4, 5, 6, 8, 10].map((factor) => factor * magnitude).find((value) => value >= max) ?? max;
+}
+
+function drawChart() {
+  const host = $("activity-chart");
+  const { bins, observedZero } = chartState;
+  const width = host.clientWidth;
+  const height = host.clientHeight;
+  if (!width || !height || !bins.length) return;
+
+  const max = roundMax(Math.max(0, ...bins.map((bin) => bin.downloads ?? 0)));
+  const maxStr = number.format(max);
+  const left = Math.max(23, maxStr.length * 7 + 10);
+  const baseline = height - 23;
+  const top = 22;
+  const step = (width - left - 2) / bins.length;
+  const barWidth = Math.min(29, step * 0.56);
+
+  const svg = svgElement("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    role: "img",
+    "aria-labelledby": "chart-title chart-description",
+  });
+  const add = (tag, attrs, value) => {
+    const node = svgElement(tag, attrs);
+    if (value !== undefined) node.textContent = value;
+    svg.append(node);
+  };
+
+  add("title", { id: "chart-title" }, `Tracked downloads over the last ${range} days`);
+  add(
+    "desc",
+    { id: "chart-description" },
+    bins
+      .map(({ start, downloads }) => `${formatIsoDay(start)}: ${downloads === null ? "before tracking" : number.format(downloads)}`)
+      .join("; "),
+  );
+
+  for (const tick of [max, 0]) {
+    const y = tick ? top : baseline;
+    add("line", { x1: left, y1: y, x2: width, y2: y, class: "chart-grid" });
+    add("text", { x: left - 7, y: y + 4, "text-anchor": "end", class: "chart-axis" }, number.format(tick));
+  }
+
+  bins.forEach(({ start, downloads }, index) => {
+    const x = left + (index + 0.5) * step;
+    const barHeight = ((downloads ?? 0) / max) * (baseline - top);
+    const y = baseline - barHeight;
+    if (downloads !== null && downloads > 0) {
+      add("rect", {
+        x: x - barWidth / 2,
+        y,
+        width: barWidth,
+        height: barHeight,
+        rx: Math.min(3, barHeight / 2),
+        class: "chart-bar",
+      });
+      add("text", { x, y: y - 6, "text-anchor": "middle", class: "chart-value" }, number.format(downloads));
+    }
+    const ms = Date.parse(`${start}T00:00:00Z`);
+    const shortLabel = range === 7 && index > 0 ? String(new Date(ms).getUTCDate()) : dateLabel.format(ms);
+    add("text", { x, y: height - 5, "text-anchor": "middle", class: "chart-axis" }, shortLabel);
+  });
+
+  if (observedZero) {
+    add(
+      "text",
+      { x: left + (width - left) / 2, y: (top + baseline) / 2 + 4, "text-anchor": "middle", class: "chart-zero-note" },
+      "No tracked downloads in this range.",
+    );
+  }
+
+  host.replaceChildren(svg);
+}
+
+function detailGroup(title, rows) {
+  const list = element("ul", "");
+  for (const [label, count] of rows) {
+    list.append(element("li", "", label, element("strong", "", number.format(count))));
+  }
+  return element("section", "", element("h3", "", title), rows.length ? list : element("p", "subtitle", "No activity in this range."));
+}
+
+function topRows(counts, labelFn, limit = 10) {
+  const nonZero = (counts ?? []).filter((r) => r.n > 0);
+  if (nonZero.length <= limit) return nonZero.map((r) => [labelFn(r.key), r.n]);
+  const head = nonZero.slice(0, limit - 1).map((r) => [labelFn(r.key), r.n]);
+  const rest = nonZero.slice(limit - 1).reduce((sum, r) => sum + r.n, 0);
+  return [...head, ["Other", rest]];
+}
+
+function renderActivity(s) {
+  const trackedDownloads = s.requests?.downloads ?? 0;
+  const allRequests = s.requests?.all ?? 0;
+  $("tracked-count").textContent = number.format(trackedDownloads);
+  $("sample-badge").hidden = !s.sample;
+  $("request-count").textContent = `${number.format(trackedDownloads)} counted of ${number.format(allRequests)} requests`;
+
+  const chartHost = $("activity-chart");
+  const chartEmpty = $("chart-empty");
+  const series = s.daily ?? [];
+  const groupSize = range === 7 ? 1 : range / 6;
+  const unit = groupSize === 1 ? "Daily counts" : `${groupSize}-day totals`;
+
+  if (!s.trackingSince) {
+    chartState = { bins: [], observedZero: false };
+    chartHost.hidden = true;
+    chartHost.replaceChildren();
+    chartEmpty.hidden = false;
+    chartEmpty.textContent = "Tracking hasn’t recorded any activity yet";
+    $("chart-caption").textContent = `${unit} (UTC)`;
+  } else {
+    chartHost.hidden = false;
+    chartEmpty.hidden = true;
+    const records = series.map((d) => ({
+      day: d.day,
+      downloads: d.day < s.trackingSince ? null : d.downloads,
+      all: d.all,
+    }));
+    chartState = { bins: aggregate(records, groupSize), observedZero: trackedDownloads === 0 };
+    const startedMidRange = series.length > 0 && series[0].day < s.trackingSince;
+    $("chart-caption").textContent = `${unit} (UTC)${startedMidRange ? `, since ${formatIsoDay(s.trackingSince)}` : ""}`;
+    drawChart();
+  }
+
+  const excludedRows = Object.entries(s.requests?.byTraffic ?? {})
+    .filter(([k, n]) => k !== "download" && n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => [EXCLUDED_LABELS[k] ?? k, n]);
+
+  $("tracking-body").replaceChildren(
+    detailGroup("Channels", topRows(s.channels, (k) => CHANNEL_LABELS[k] ?? k)),
+    detailGroup("Countries", topRows(s.countries, countryName)),
+    detailGroup("Processors", topRows(s.arch, (k) => (k === "arm64" ? "ARM64" : k))),
+    detailGroup("Excluded requests", excludedRows),
+  );
+
+  const trackedDays = s.trackingSince ? series.filter((d) => d.day >= s.trackingSince) : [];
+  $("daily-rows").replaceChildren(
+    ...trackedDays
+      .slice()
+      .reverse()
+      .map((d) =>
+        element(
+          "tr",
+          "",
+          element("td", "", formatIsoDay(d.day)),
+          element("td", "", number.format(d.downloads)),
+          element("td", "", number.format(d.all)),
+        ),
+      ),
+  );
+}
 
 function render(s) {
-	last = s;
-	const since = s.trackingSince ? `tracking since ${s.trackingSince}` : "no requests recorded yet";
-	$("meta").textContent = `Last ${s.days} days, ${since}, updated ${new Date(s.generatedAt).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit" })}`;
-	const notice = $("notice");
-	notice.hidden = !s.error;
-	notice.textContent = s.error ?? "";
-
-	$("t-downloads").textContent = fmt.format(s.requests.downloads);
-	$("t-all").textContent = fmt.format(s.requests.all);
-	const excluded = s.requests.all - s.requests.downloads;
-	$("t-excluded").textContent = `${fmt.format(excluded)} left out of the count as HEAD, bot or automated`;
-	$("t-today").textContent = fmt.format(s.today);
-
-	for (const k of ["day", "week", "month"]) {
-		$(`g-${k}`).textContent = fmt.format(s.growth[k].current);
-		delta(s.growth[k], `g-${k}-d`);
-	}
-
-	timeline(s.daily);
-	bars("channels", s.channels, (k) => CHANNELS[k] ?? k);
-	const traffic = Object.entries(s.requests.byTraffic).map(([key, n]) => ({ key, n })).sort((a, b) => b.n - a.n);
-	bars("traffic", traffic, (k) => TRAFFIC[k] ?? k, { muted: (k) => k !== "download" });
-	bars("countries", s.countries, country, { limit: 12 });
-	bars("versions", s.versions, (k) => `v${k}`);
-	bars("arch", s.arch, (k) => (k === "arm64" ? "ARM64" : k));
-	bars("kinds", s.kinds, (k) => KINDS[k] ?? k);
-	github(s.github);
+  lastSummary = s;
+  const notice = $("notice");
+  if (s.error && !s.sample) {
+    notice.hidden = false;
+    notice.textContent = s.error;
+  } else {
+    notice.hidden = true;
+    notice.textContent = "";
+  }
+  renderGitHub(s.github);
+  renderActivity(s);
 }
+
+const rangeButtons = [...document.querySelectorAll(".range button")];
+let latestLoad = 0;
 
 async function load() {
-	for (const b of document.querySelectorAll(".range button")) b.setAttribute("aria-pressed", String(Number(b.dataset.days) === days));
-	$("meta").textContent = "Loading…";
-	try {
-		const response = await fetch(`/stats/api/summary?days=${days}${sample ? "&sample=1" : ""}`, { credentials: "same-origin" });
-		if (!response.ok) throw new Error(`The server answered ${response.status}`);
-		render(await response.json());
-	} catch (e) {
-		$("meta").textContent = "Couldn't load the numbers";
-		const notice = $("notice");
-		notice.hidden = false;
-		notice.textContent = `${e.message}. Reload the page to try again; if your sign-in expired, it will ask you to sign in.`;
-	}
+  const ticket = ++latestLoad; // A slower, older response must not overwrite a newer range.
+  for (const button of rangeButtons) {
+    button.setAttribute("aria-pressed", String(Number(button.dataset.days) === range));
+  }
+  try {
+    const response = await fetch(`/stats/api/summary?days=${range}${sample ? "&sample=1" : ""}`, {
+      credentials: "same-origin",
+    });
+    if (!response.ok) throw new Error(`The server answered ${response.status}`);
+    const body = await response.json();
+    if (ticket === latestLoad) render(body);
+  } catch (err) {
+    if (ticket !== latestLoad) return;
+    const notice = $("notice");
+    notice.hidden = false;
+    notice.textContent = `${err.message}. Reload the page to try again; if your sign-in expired, it will ask you to sign in.`;
+  }
 }
 
-document.querySelector(".range").addEventListener("click", (e) => {
-	const b = e.target.closest("button[data-days]");
-	if (!b) return;
-	days = Number(b.dataset.days);
-	const url = new URL(location.href);
-	url.searchParams.set("days", String(days));
-	history.replaceState(null, "", url);
-	load();
+document.querySelector(".mark").append(icon("M20 12a8 8 0 1 1-8-8m0 4v8m-3-3 3 3 3-3m-11-1a4 4 0 0 1 4-4"));
+initTheme();
+
+$("theme-button").addEventListener("click", () => {
+  setTheme(document.documentElement.dataset.theme !== "dark", true);
 });
 
-let resizeTimer;
-addEventListener("resize", () => {
-	clearTimeout(resizeTimer);
-	resizeTimer = setTimeout(() => last && timeline(last.daily), 150);
+$("gh-retry").addEventListener("click", () => {
+  load();
 });
+
+for (const button of rangeButtons) {
+  button.addEventListener("click", () => {
+    range = Number(button.dataset.days);
+    const url = new URL(location.href);
+    url.searchParams.set("days", String(range));
+    history.replaceState(null, "", url);
+    load();
+  });
+}
+
+new ResizeObserver(() => {
+  if (lastSummary) drawChart();
+}).observe($("activity-chart"));
 
 load();

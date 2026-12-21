@@ -5,7 +5,8 @@ import { verifyAccess } from "../src/access.ts";
 import { classify } from "../src/classify.ts";
 import { parseReleases } from "../src/github.ts";
 import { githubAssetUrl, parseDownloadPath, resolveAsset, versionFromTag } from "../src/routes.ts";
-import { detailQuery, record, summarize } from "../src/stats.ts";
+import { dailyQuery, detailQuery, githubSummary, record, summarize } from "../src/stats.ts";
+import { snapshotWinget, WINGET_COUNTS_KEY, type WingetStore } from "../src/winget.ts";
 
 test("download paths parse", () => {
 	assert.deepEqual(parseDownloadPath("/web/latest/setup"), { channel: "web", requested: "latest", asset: "setup" });
@@ -213,4 +214,195 @@ test("Access tokens are verified and everything else fails closed", async () => 
 	assert.equal(await verifyAccess(req(await sign(good)), { teamDomain: undefined, audience: AUD }), null);
 	assert.equal(await verifyAccess(req(await sign(good)), { teamDomain: TEAM, audience: "" }), null);
 	assert.equal(await verifyAccess(req(await sign(good)), { teamDomain: "https://<team>.cloudflareaccess.com", audience: AUD }), null);
+});
+
+test("winget's installer copy is totalled on its own", () => {
+	const gh = githubSummary(
+		parseReleases([
+			{ tag_name: "v0.8.0", assets: [{ name: "CircularitySetup-0.8.0.exe", download_count: 11 }, { name: "winget-CircularitySetup-0.8.0.exe", download_count: 94 }] },
+			{ tag_name: "v0.7.0", assets: [{ name: "CircularitySetup-0.7.0.exe", download_count: 98 }] },
+		]),
+	);
+	assert.equal(gh.winget, 94);
+	assert.equal(gh.total, 203);
+});
+
+// ---- Hourly winget snapshot ----------------------------------------------------------------------
+
+function memoryStore(initial: Record<string, string> = {}) {
+	const map = new Map<string, string>(Object.entries(initial));
+	let puts = 0;
+	const store: WingetStore = {
+		async get(key) {
+			return map.get(key) ?? null;
+		},
+		async put(key, value) {
+			puts++;
+			map.set(key, value);
+		},
+	};
+	return { store, map, get puts() { return puts; } };
+}
+
+function captureDataset() {
+	const points: AnalyticsEngineDataPoint[] = [];
+	const dataset = { writeDataPoint: (p: AnalyticsEngineDataPoint) => points.push(p) } as unknown as AnalyticsEngineDataset;
+	return { dataset, points };
+}
+
+test("winget snapshot: first-run seeding writes nothing", async () => {
+	const kv = memoryStore();
+	const ae = captureDataset();
+	const releases = parseReleases([
+		{
+			tag_name: "v0.8.0",
+			assets: [
+				{ name: "CircularitySetup-0.8.0.exe", download_count: 11 },
+				{ name: "winget-CircularitySetup-0.8.0.exe", download_count: 94 },
+			],
+		},
+		{ tag_name: "v0.7.0", assets: [{ name: "CircularitySetup-0.7.0.exe", download_count: 98 }] },
+	]);
+
+	const res = await snapshotWinget(releases, kv.store, ae.dataset);
+	assert.deepEqual(res.recorded, []);
+	assert.deepEqual(ae.points, []);
+	assert.deepEqual(JSON.parse(kv.map.get(WINGET_COUNTS_KEY)!), { "0.8.0": 94 });
+	assert.equal(kv.puts, 1);
+});
+
+test("winget snapshot: growth writes the delta", async () => {
+	const kv = memoryStore({ [WINGET_COUNTS_KEY]: JSON.stringify({ "0.8.0": 94 }) });
+	const ae = captureDataset();
+	const releases = parseReleases([
+		{
+			tag_name: "v0.8.0",
+			assets: [
+				{ name: "CircularitySetup-0.8.0.exe", download_count: 15 },
+				{ name: "winget-CircularitySetup-0.8.0.exe", download_count: 101 },
+			],
+		},
+	]);
+
+	const res = await snapshotWinget(releases, kv.store, ae.dataset);
+	assert.deepEqual(res.recorded, [{ version: "0.8.0", file: "winget-CircularitySetup-0.8.0.exe", delta: 7 }]);
+	assert.deepEqual(ae.points, [
+		{
+			indexes: ["winget"],
+			blobs: ["winget", "0.8.0", "setup", "", "", "SNAPSHOT", "download", "pinned", "winget-CircularitySetup-0.8.0.exe"],
+			doubles: [7],
+		},
+	]);
+	assert.deepEqual(JSON.parse(kv.map.get(WINGET_COUNTS_KEY)!), { "0.8.0": 101 });
+});
+
+test("winget snapshot: no change writes nothing", async () => {
+	const kv = memoryStore({ [WINGET_COUNTS_KEY]: JSON.stringify({ "0.8.0": 94 }) });
+	const ae = captureDataset();
+	const releases = parseReleases([
+		{
+			tag_name: "v0.8.0",
+			assets: [{ name: "winget-CircularitySetup-0.8.0.exe", download_count: 94 }],
+		},
+	]);
+
+	const res = await snapshotWinget(releases, kv.store, ae.dataset);
+	assert.deepEqual(res.recorded, []);
+	assert.deepEqual(ae.points, []);
+	assert.equal(kv.puts, 0);
+});
+
+test("winget snapshot: a lower count (stale data) never rewinds the stored count", async () => {
+	const kv = memoryStore({ [WINGET_COUNTS_KEY]: JSON.stringify({ "0.8.0": 94 }) });
+	const ae = captureDataset();
+	const releases = parseReleases([
+		{
+			tag_name: "v0.8.0",
+			assets: [{ name: "winget-CircularitySetup-0.8.0.exe", download_count: 80 }],
+		},
+	]);
+
+	const res = await snapshotWinget(releases, kv.store, ae.dataset);
+	assert.deepEqual(res.recorded, []);
+	assert.deepEqual(ae.points, []);
+	assert.deepEqual(JSON.parse(kv.map.get(WINGET_COUNTS_KEY)!), { "0.8.0": 94 });
+	assert.equal(kv.puts, 0);
+
+	// A fresh count afterwards emits only the real growth.
+	const later = parseReleases([
+		{ tag_name: "v0.8.0", assets: [{ name: "winget-CircularitySetup-0.8.0.exe", download_count: 95 }] },
+	]);
+	const res2 = await snapshotWinget(later, kv.store, ae.dataset);
+	assert.deepEqual(res2.recorded.map((r) => r.delta), [1]);
+});
+
+test("winget snapshot: a release missing from the list keeps its stored count", async () => {
+	const kv = memoryStore({ [WINGET_COUNTS_KEY]: JSON.stringify({ "0.8.0": 94, "0.7.0": 50 }) });
+	const ae = captureDataset();
+	const only080 = parseReleases([
+		{ tag_name: "v0.8.0", assets: [{ name: "winget-CircularitySetup-0.8.0.exe", download_count: 94 }] },
+	]);
+	await snapshotWinget(only080, kv.store, ae.dataset);
+	const both = parseReleases([
+		{ tag_name: "v0.8.0", assets: [{ name: "winget-CircularitySetup-0.8.0.exe", download_count: 94 }] },
+		{ tag_name: "v0.7.0", assets: [{ name: "winget-CircularitySetup-0.7.0.exe", download_count: 50 }] },
+	]);
+	const res = await snapshotWinget(both, kv.store, ae.dataset);
+	assert.deepEqual(res.recorded, []);
+	assert.deepEqual(ae.points, []);
+});
+
+test("winget snapshot: sums multiple winget assets per version; a new release counts from zero", async () => {
+	const kv = memoryStore({ [WINGET_COUNTS_KEY]: JSON.stringify({ "0.8.0": 94 }) });
+	const ae = captureDataset();
+	const releases = parseReleases([
+		{
+			tag_name: "v0.9.0",
+			published_at: "2026-12-20T00:00:00Z",
+			assets: [
+				{ name: "winget-CircularitySetup-0.9.0.exe", download_count: 10 },
+				{ name: "winget-CircularitySetup-0.9.0-arm64.exe", download_count: 3 },
+			],
+		},
+		{
+			tag_name: "v0.8.0",
+			published_at: "2026-12-17T00:00:00Z",
+			assets: [{ name: "winget-CircularitySetup-0.8.0.exe", download_count: 97 }],
+		},
+	]);
+
+	const res = await snapshotWinget(releases, kv.store, ae.dataset);
+	assert.deepEqual(res.recorded, [
+		{ version: "0.9.0", file: "winget-CircularitySetup-0.9.0-arm64.exe,winget-CircularitySetup-0.9.0.exe", delta: 13 },
+		{ version: "0.8.0", file: "winget-CircularitySetup-0.8.0.exe", delta: 3 },
+	]);
+	assert.equal(ae.points.length, 2);
+	assert.deepEqual(ae.points.map((p) => p.doubles), [[13], [3]]);
+	assert.deepEqual(JSON.parse(kv.map.get(WINGET_COUNTS_KEY)!), { "0.9.0": 13, "0.8.0": 97 });
+});
+
+test("queries weight rows by double1 with fallback to 1, and summary omits empty country/arch from winget rows", () => {
+	assert.match(dailyQuery(), /SUM\(_sample_interval \* if\(double1 > 0, double1, 1\)\) AS n/);
+	assert.match(detailQuery(7), /SUM\(_sample_interval \* if\(double1 > 0, double1, 1\)\) AS n/);
+
+	const now = Date.parse("2026-12-15T12:00:00Z");
+	const today = Date.parse("2026-12-15T00:00:00Z") / 1000;
+	const daily = [
+		{ t: today, channel: "web", traffic: "download", n: 3 },
+		{ t: today, channel: "winget", traffic: "download", n: 12 },
+	];
+	const detail = [
+		{ country: "IN", version: "0.8.0", kind: "setup", arch: "x64", n: 3 },
+		{ country: "", version: "0.8.0", kind: "setup", arch: "", n: 12 },
+	];
+	const s = summarize(daily, detail, null, 7, now);
+	assert.equal(s.requests.downloads, 15);
+	assert.deepEqual(s.channels, [
+		{ key: "winget", n: 12 },
+		{ key: "web", n: 3 },
+	]);
+	assert.deepEqual(s.countries, [{ key: "IN", n: 3 }]);
+	assert.deepEqual(s.arch, [{ key: "x64", n: 3 }]);
+	assert.deepEqual(s.versions, [{ key: "0.8.0", n: 15 }]);
+	assert.deepEqual(s.kinds, [{ key: "setup", n: 15 }]);
 });

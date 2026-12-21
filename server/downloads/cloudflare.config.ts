@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
@@ -9,9 +9,13 @@ export default defineConfig({
 		// Only the custom domain serves the gateway and dashboard; workers.dev stays off.
 		domains: ["dl.circularity.atharvgogia.in"],
 		workersDev: false,
+		// Hourly snapshot of GitHub's winget asset totals so winget growth appears in Recent activity.
+		triggers: [triggers.scheduled({ schedule: "0 * * * *" })],
 		env: {
 			// Download events. Created on first write; nothing to set up.
 			DOWNLOADS: bindings.analyticsEngineDataset({ name: "circularity_downloads" }),
+			// Last-seen GitHub download counts per version for winget assets.
+			WINGET_STATE: bindings.kv(),
 			// For the dashboard's queries (the SQL API needs the account).
 			CF_ACCOUNT_ID: bindings.text("24a569d6a56b4b230f8753e42013856e"),
 			// The Cloudflare Access application protecting /stats (see README).
