@@ -6,7 +6,7 @@ Start by reading [CONTRIBUTING.md](CONTRIBUTING.md) before making changes—espe
 allowed AI models and what is out of scope (UI overhauls, architecture overhauls, and support for
 additional platforms).
 
-## Allowed models and GPT design-only rule
+## Allowed models
 
 AI help is welcome when it follows the rules in [CONTRIBUTING.md](CONTRIBUTING.md#ai-assisted-contributions).
 Do not generate code for this repo with any of these models:
@@ -15,11 +15,6 @@ Do not generate code for this repo with any of these models:
 - Gemini 3.8 Flash or lower
 - any Muse model except Muse Wonder Full
 - Claude Opus 5 or lower
-
-In addition, GPT models are **design-only** in this repo: mockups, design directions, rendered
-images, and visual critiques—never code changes (including tests, build scripts, or XAML). Write
-design outputs as HTML/SVG/PNG mockups outside the repo source, and leave code implementation to
-another allowed agent or a human contributor.
 
 If you are working on a PR, remind the contributor to list the model(s) used in the PR description
 and to review and test everything before submitting.
