@@ -666,3 +666,8 @@ Everything bundled was chosen so that Circularity itself can stay under the MIT 
   of licences (FreeType, for instance), it's used under the non-GPL one.
 - **PDFsharp** was deliberately not used: from version 6.5 it's AGPL, which would require
   Circularity to be released under the AGPL instead of MIT.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) if you'd like to report a bug, suggest a feature or send a
+pull request.
